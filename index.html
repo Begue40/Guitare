@@ -167,6 +167,23 @@ const current = () => songs.find(s => s.id === curId);
 // --- stockage : tout reste dans le navigateur du téléphone
 const KEY = 'guitare-morceaux-v1';
 function persist() { localStorage.setItem(KEY, JSON.stringify(songs)); }
+const BK = 'guitare-sauvegarde-le';
+const backupJson = () => JSON.stringify(songs.map(({id, updatedAt, ...r}) => r), null, 1);
+const markBackup = () => { try { localStorage.setItem(BK, String(Date.now())); } catch {} };
+const needsBackup = () => { try { return songs.some(s => (s.updatedAt || 0) > (+localStorage.getItem(BK) || 0)); } catch { return false; } };
+// Feuille de partage (Enregistrer dans Fichiers) ; à défaut, téléchargement direct du fichier.
+async function backupFile() {
+  const name = 'repertoire-guitare-' + new Date().toISOString().slice(0, 10) + '.json';
+  const file = new File([backupJson()], name, {type: 'application/json'});
+  if (navigator.canShare?.({files: [file]})) {
+    try { await navigator.share({files: [file], title: 'Sauvegarde guitare'}); markBackup(); return 'Sauvegarde envoyée.'; }
+    catch (e) { if (e.name === 'AbortError') return 'Sauvegarde annulée.'; }
+  }
+  const a = el('a', {href: URL.createObjectURL(file), download: name});
+  document.body.append(a); a.click(); a.remove();
+  markBackup();
+  return 'Fichier téléchargé : retrouve-le dans l’application Fichiers.';
+}
 async function put(id, data) { songs = songs.filter(s => s.id !== id).concat({id, ...data}); persist(); }
 async function del(id) { songs = songs.filter(s => s.id !== id); persist(); }
 
@@ -215,9 +232,10 @@ function renderList() {
   return el('div', {},
     el('header', {class: 'hero'}, svgEl('span', '', 'lg'), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
     note && el('div', {class: 'note'}, note),
+    songs.length && needsBackup() ? el('div', {class: 'note'}, 'Tes morceaux ne sont pas sauvegardés. ', el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarder')) : null,
     el('input', {type: 'search', placeholder: 'Rechercher un titre ou un artiste', value: q, 'aria-label': 'Rechercher', oninput: e => { q = e.target.value; fillList(); }}),
     el('div', {class: 'count'}, songs.length + (songs.length > 1 ? ' morceaux' : ' morceau')), chips, box,
-    el('p', {style: 'text-align:center;margin-top:28px'}, el('button', {class: 'link', onclick: () => go('io')}, 'Importer / Sauvegarder')),
+    el('p', {style: 'text-align:center;margin-top:28px'}, el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarde / Import')),
     el('button', {class: 'fab pri', 'aria-label': 'Ajouter un morceau', onclick: () => { draft = {...BLANK}; go('form'); }}, '+'));
 }
 
@@ -277,23 +295,31 @@ function renderForm() {
 }
 
 function renderIO() {
-  const ta = el('textarea', {rows: 10, placeholder: 'Colle ici la liste de morceaux donnée par Claude…', 'aria-label': 'Liste de morceaux'});
+  const ta = el('textarea', {rows: 8, placeholder: 'Colle ici la liste de morceaux donnée par Claude…', 'aria-label': 'Liste de morceaux'});
   const msg = el('div', {class: 'note', hidden: true});
   const say = t => { msg.hidden = false; msg.textContent = t; };
+  const fail = e => say('Impossible : ' + (e.message || 'format invalide') + '.');
+  const count = n => n + (n > 1 ? ' morceaux importés.' : ' morceau importé.');
+  const pick = el('input', {type: 'file', accept: '.json,application/json', hidden: true, onchange: async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { say(count(importSongs(JSON.parse(await f.text())))); markBackup(); } catch (err) { fail(err); }
+  }});
   return el('div', {},
-    el('div', {class: 'bar'}, el('h1', {}, 'Importer'), el('button', {class: 'link', onclick: () => go('list')}, 'Retour')),
+    el('div', {class: 'bar'}, el('h1', {}, 'Sauvegarde'), el('button', {class: 'link', onclick: () => go('list')}, 'Retour')),
+    el('p', {class: 'note'}, 'Tes morceaux sont gardés sur ce téléphone. Si tu supprimes l’icône, ils disparaissent : garde une sauvegarde dans Fichiers.'),
+    el('button', {class: 'pri', style: 'width:100%', onclick: async () => { try { say(await backupFile()); } catch (e) { fail(e); } }}, 'Enregistrer une sauvegarde dans Fichiers'),
+    el('button', {style: 'width:100%;margin-top:10px', onclick: () => pick.click()}, 'Restaurer depuis un fichier de sauvegarde'), pick,
+    msg,
+    el('h2', {}, 'Importer du texte'),
     ta,
-    el('button', {class: 'pri', style: 'width:100%;margin-top:10px', onclick: () => {
-      try { const n = importSongs(JSON.parse(ta.value)); ta.value = ''; say(n + (n > 1 ? ' morceaux importés.' : ' morceau importé.')); }
-      catch (e) { say('Import impossible : ' + (e.message || 'format invalide') + '.'); }
+    el('button', {style: 'width:100%;margin-top:10px', onclick: () => {
+      try { say(count(importSongs(JSON.parse(ta.value)))); ta.value = ''; } catch (e) { fail(e); }
     }}, 'Importer'),
-    el('h2', {}, 'Sauvegarde'),
-    el('button', {class: 'btn', onclick: async () => {
-      const json = JSON.stringify(songs.map(({id, updatedAt, ...r}) => r), null, 1);
-      try { await navigator.clipboard.writeText(json); say('Répertoire copié dans le presse-papiers.'); }
-      catch { ta.value = json; say('Copie automatique impossible : le texte est dans la zone ci-dessus, copie-le à la main.'); }
-    }}, 'Copier tout mon répertoire'),
-    msg);
+    el('button', {class: 'link', style: 'margin-top:14px', onclick: async () => {
+      try { await navigator.clipboard.writeText(backupJson()); say('Répertoire copié dans le presse-papiers.'); }
+      catch { ta.value = backupJson(); say('Copie automatique impossible : le texte est dans la zone ci-dessus, copie-le à la main.'); }
+    }}, 'Copier tout le répertoire en texte'));
 }
 
 async function save() {
