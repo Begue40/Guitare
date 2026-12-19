@@ -70,6 +70,22 @@ textarea{resize:vertical}
 .empty{text-align:center;color:var(--mut);padding:36px 12px}
 .empty svg{width:84px;height:84px;display:block;margin:0 auto 14px;opacity:.9}
 .fab{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;padding:0;font-size:34px;line-height:1;box-shadow:0 8px 20px rgba(127,29,29,.45)}
+.cd{width:84px;height:104px;color:var(--ink)}
+.cd .pt{fill:var(--acc)}
+.cd text{text-anchor:middle;font-family:system-ui,sans-serif}
+.cd .f{fill:#fff;font-size:9px;font-weight:700}
+.cd .mk{fill:currentColor;font-size:11px;font-weight:600}
+.dg{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.dg figure{margin:0;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 6px 2px;box-shadow:var(--shadow)}
+.dg figcaption{font:700 17px Georgia,serif;margin-bottom:2px}
+.picker{margin-top:14px;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:10px}
+.picker summary{font-weight:700;cursor:pointer;min-height:36px;display:flex;align-items:center}
+.pk-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.pk-tools button{min-height:36px;font-size:14px;border-radius:999px;padding:0 12px}
+.pk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;max-height:380px;overflow-y:auto;margin-top:10px}
+.pk-grid button{display:flex;flex-direction:column;align-items:center;padding:6px 0 0;min-height:0;border-radius:12px}
+.pk-grid b{font:700 15px Georgia,serif}
+.pk-grid .cd{width:72px;height:90px}
 </style>
 </head>
 <body>
@@ -81,6 +97,47 @@ const ARROW = {D:'↓',B:'↓',U:'↑',H:'↑',X:'✕','-':'·','.':'·'};
 const COUNT = ['1','&','2','&','3','&','4','&'];
 const logo = (id = 'g') => `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#b91c1c"/></linearGradient></defs><rect width="100" height="100" rx="24" fill="url(#${id})"/><path d="M50 19c-15 0-28 3-29 14-1 15 16 41 29 48 13-7 30-33 29-48-1-11-14-14-29-14z" fill="#fff7ed"/><path d="M33 37q17-5 34 0" stroke="#e7d3bd" stroke-width="2" fill="none"/><ellipse cx="45" cy="62" rx="7.5" ry="5.5" fill="#9a1b1b" transform="rotate(-20 45 62)"/><rect x="50.5" y="38" width="3.2" height="23" rx="1.2" fill="#9a1b1b"/><path d="M53.7 38c5 .5 9 3 8.5 9.5-2.5-4-5-5-8.5-5z" fill="#9a1b1b"/></svg>`;
 const svgEl = (tag, cls, id) => { const e = el(tag, {class: cls}); e.innerHTML = logo(id); return e; };
+// Accords : frettes / doigts pour les 6 cordes, du mi grave au mi aigu (x = corde non jouée, 0 = à vide).
+// shortcut: diagrammes limités aux frettes 1 à 4 ; un accord absent de la liste s'affiche sans diagramme.
+const CHORDS = {
+  Em: '022000/023000', E: '022100/023100', Am: 'x02210/002310', C: 'x32010/032010', A: 'x02220/002340', G: '320003/320004',
+  D: 'xx0232/000132', Dm: 'xx0231/000231', E7: '020100/020100', D7: 'xx0212/000213', A7: 'x02020/002030', C7: 'x32310/032410',
+  G7: '320001/320001', F: '133211/134211', Bm: 'x24432/013421', 'F#m': '244222/134111', B7: 'x21202/021304',
+  Cmaj7: 'x32000/032000', Fmaj7: 'xx3210/003210', Am7: 'x02010/002010', Dm7: 'xx0211/000211', Em7: '020000/020000',
+  Dsus2: 'xx0230/000120', Dsus4: 'xx0233/000123', Asus2: 'x02200/002300', Asus4: 'x02230/001230', A7sus4: 'x02030/002030', Cadd9: 'x32033/021034'
+};
+function chordSvg(name) {
+  const [fr, fg] = CHORDS[name].split('/');
+  const x0 = 14.5, y0 = 26, dx = 11, dy = 17, X = s => x0 + s * dx, Y = f => y0 + (f - 0.5) * dy;
+  let g = '';
+  for (let i = 0; i <= 4; i++) g += `<line x1="${x0}" x2="${X(5)}" y1="${y0 + i * dy}" y2="${y0 + i * dy}" stroke="currentColor" stroke-width="${i ? 1 : 3.5}"/>`;
+  for (let s = 0; s < 6; s++) g += `<line x1="${X(s)}" x2="${X(s)}" y1="${y0}" y2="${y0 + 4 * dy}" stroke="currentColor" stroke-width="1"/>`;
+  const one = [...fg].map((f, s) => f === '1' ? s : -1).filter(s => s >= 0);
+  if (one.length > 1 && fr[one[0]] === fr[one[1]]) g += `<rect x="${X(one[0]) - 5}" y="${Y(+fr[one[0]]) - 5}" width="${(one.at(-1) - one[0]) * dx + 10}" height="10" rx="5" class="pt"/>`;
+  [...fr].forEach((c, s) => {
+    if (c === 'x') g += `<text x="${X(s)}" y="${y0 - 8}" class="mk">✕</text>`;
+    else if (c === '0') g += `<circle cx="${X(s)}" cy="${y0 - 11}" r="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/>`;
+    else g += `<circle cx="${X(s)}" cy="${Y(+c)}" r="5.6" class="pt"/><text x="${X(s)}" y="${Y(+c) + 3.2}" class="f">${fg[s]}</text>`;
+  });
+  return `<svg class="cd" viewBox="0 0 84 104" role="img" aria-label="Accord ${name}">${g}</svg>`;
+}
+const svgBox = n => { const e = el('span'); e.innerHTML = chordSvg(n); return e; };
+function diagrams(secs) {
+  const names = [...new Set(secs.flatMap(x => x.chords))].filter(c => c in CHORDS);
+  if (!names.length) return null;
+  return [el('h2', {}, 'Positions des doigts'), el('div', {class: 'dg'}, names.map(n => { const f = el('figure', {}, el('figcaption', {}, n)); f.append(svgBox(n)); return f; }))];
+}
+function picker() {
+  const set = v => { draft.chords = v; document.getElementById('f-chords').value = v; };
+  const add = c => { const l = (draft.chords || '').split('\n'), last = l.pop(); l.push(last.trim() ? last.trimEnd() + ' ' + c : c); set(l.join('\n')); };
+  const part = n => { const t = (draft.chords || '').trimEnd(); set((t ? t + '\n' : '') + n + ': '); };
+  const undo = () => { const t = (draft.chords || '').trimEnd(), r = t.replace(/[^\s:]+$/, '').trimEnd(); set(r !== t ? r : t.split('\n').slice(0, -1).join('\n')); };
+  return el('details', {class: 'picker', open: true},
+    el('summary', {}, 'Choisir les accords en images'),
+    el('div', {class: 'pk-tools'}, ['Intro', 'Couplet', 'Refrain', 'Pont', 'Solo', 'Outro'].map(n => el('button', {type: 'button', onclick: () => part(n)}, '+ ' + n)),
+      el('button', {type: 'button', onclick: undo}, '⌫ Retirer')),
+    el('div', {class: 'pk-grid'}, Object.keys(CHORDS).map(n => { const b = el('button', {type: 'button', 'aria-label': 'Ajouter ' + n, onclick: () => add(n)}, el('b', {}, n)); b.append(svgBox(n)); return b; })));
+}
 const BLANK = {title:'',artist:'',key:'',capo:'',bpm:'',status:'new',chords:'',rhythm:'',video:'',score:'',notes:''};
 
 let songs = [], ready = true, note = '', err = '';
@@ -180,7 +237,7 @@ function renderDetail(s) {
       s.key && el('span', {}, 'Tonalité ' + s.key),
       s.capo > 0 && el('span', {}, 'Capo ' + s.capo),
       s.bpm > 0 && el('span', {}, '♩ ' + s.bpm + ' BPM'))),
-    secs.length ? [el('h2', {}, 'Accords'), secs.map(x => el('div', {class: 'sec'}, x.name && el('small', {}, x.name), el('div', {class: 'ch'}, x.chords.map(c => el('b', {}, c)))))] : null,
+    secs.length ? [el('h2', {}, 'Accords'), secs.map(x => el('div', {class: 'sec'}, x.name && el('small', {}, x.name), el('div', {class: 'ch'}, x.chords.map(c => el('b', {}, c))))), diagrams(secs)] : null,
     cells.length ? [el('h2', {}, 'Rythme'), el('div', {class: 'rh'}, cells.map((c, i) => el('div', {class: ARROW[c] === '↓' ? 'dn' : ''}, el('i', {}, ARROW[c]), el('small', {}, COUNT[i % 8]))))] : null,
     (s.video || s.score) ? [el('h2', {}, 'Vidéo et partition'), link(s.video, '▶ Vidéo'), link(s.score, '♪ Partition')] : null,
     s.notes ? [el('h2', {}, 'Notes'), el('p', {class: 'notes'}, s.notes)] : null,
@@ -208,7 +265,8 @@ function renderForm() {
     el('div', {class: 'row'}, field('Tonalité', 'key', {ph: 'Am'}), field('Capo', 'capo', {mode: 'numeric', ph: '0'}), field('BPM', 'bpm', {mode: 'numeric', ph: '90'})),
     seg,
     field('Accords par partie', 'chords', {area: 1, rows: 5, ph: 'Intro: Am F C G\nCouplet: Am F C G\nRefrain: F G Am Am',
-      hint: 'Une ligne par partie, sous la forme « Nom: accord accord ».'}),
+      hint: 'Une ligne par partie, sous la forme « Nom: accord accord ». Tu peux aussi toucher les images ci-dessous.'}),
+    picker(),
     field('Rythme', 'rhythm', {ph: 'D - D U - U D U',
       hint: 'D ou B = bas ↓ · U ou H = haut ↑ · X = étouffé ✕ · - = silence. Huit cases = 1 & 2 & 3 & 4 &.'}),
     field('Lien de la vidéo explicative', 'video', {mode: 'url', ph: 'https://www.youtube.com/watch?v=…'}),
