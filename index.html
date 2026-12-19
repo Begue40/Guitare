@@ -86,6 +86,7 @@ textarea{resize:vertical}
 .pk-grid button{display:flex;flex-direction:column;align-items:center;padding:6px 0 0;min-height:0;border-radius:12px}
 .pk-grid b{font:700 15px Georgia,serif}
 .pk-grid .cd{width:72px;height:90px}
+.tt{display:block;width:100%;max-width:325px;height:740px;border:0;border-radius:16px;margin:6px auto 0;background:var(--card)}
 </style>
 </head>
 <body>
@@ -138,7 +139,8 @@ function picker() {
       el('button', {type: 'button', onclick: undo}, '⌫ Retirer')),
     el('div', {class: 'pk-grid'}, Object.keys(CHORDS).map(n => { const b = el('button', {type: 'button', 'aria-label': 'Ajouter ' + n, onclick: () => add(n)}, el('b', {}, n)); b.append(svgBox(n)); return b; })));
 }
-const BLANK = {title:'',artist:'',key:'',capo:'',bpm:'',status:'new',chords:'',rhythm:'',video:'',score:'',notes:''};
+const tiktokId = u => /tiktok\.com\/.*?(?:video|v2)\/(\d{8,25})/i.exec(u || '')?.[1];
+const BLANK = {title:'',artist:'',key:'',capo:'',bpm:'',status:'new',chords:'',rhythm:'',video:'',tiktok:'',score:'',notes:''};
 
 let songs = [], ready = true, note = '', err = '';
 let view = 'list', curId = null, draft = null, q = '', filter = 'all', confirmDel = false, fillList = null;
@@ -196,7 +198,7 @@ function importSongs(data) {
     const id = songs.find(s => s.title.toLowerCase() === r.title.trim().toLowerCase())?.id || 's' + Date.now().toString(36) + n;
     songs = songs.filter(s => s.id !== id).concat({id, title: r.title.trim(), artist: str('artist'), key: str('key'),
       capo: Math.max(0, +r.capo || 0), bpm: Math.max(0, +r.bpm || 0), status: r.status in STATUS ? r.status : 'new',
-      chords: str('chords'), rhythm: str('rhythm'), video: normUrl(str('video')), score: normUrl(str('score')), notes: str('notes'), updatedAt: Date.now()});
+      chords: str('chords'), rhythm: str('rhythm'), video: normUrl(str('video')), tiktok: normUrl(str('tiktok')), score: normUrl(str('score')), notes: str('notes'), updatedAt: Date.now()});
     n++;
   }
   if (!n) throw new Error('aucun morceau valide trouvé');
@@ -257,6 +259,9 @@ function renderDetail(s) {
       s.bpm > 0 && el('span', {}, '♩ ' + s.bpm + ' BPM'))),
     secs.length ? [el('h2', {}, 'Accords'), secs.map(x => el('div', {class: 'sec'}, x.name && el('small', {}, x.name), el('div', {class: 'ch'}, x.chords.map(c => el('b', {}, c))))), diagrams(secs)] : null,
     cells.length ? [el('h2', {}, 'Rythme'), el('div', {class: 'rh'}, cells.map((c, i) => el('div', {class: ARROW[c] === '↓' ? 'dn' : ''}, el('i', {}, ARROW[c]), el('small', {}, COUNT[i % 8]))))] : null,
+    s.tiktok ? [el('h2', {}, 'Tuto TikTok'), tiktokId(s.tiktok)
+      ? el('iframe', {class: 'tt', src: 'https://www.tiktok.com/embed/v2/' + tiktokId(s.tiktok), title: 'Tuto TikTok', loading: 'lazy', allow: 'fullscreen; encrypted-media', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin'})
+      : [link(s.tiktok, '▶ TikTok'), el('p', {class: 'note'}, 'Lien court : pour le lire ici, remplace-le par le lien complet (…/video/123…).')]] : null,
     (s.video || s.score) ? [el('h2', {}, 'Vidéo et partition'), link(s.video, '▶ Vidéo'), link(s.score, '♪ Partition')] : null,
     s.notes ? [el('h2', {}, 'Notes'), el('p', {class: 'notes'}, s.notes)] : null,
     el('div', {style: 'margin-top:32px'}, confirmDel
@@ -288,6 +293,8 @@ function renderForm() {
     field('Rythme', 'rhythm', {ph: 'D - D U - U D U',
       hint: 'D ou B = bas ↓ · U ou H = haut ↑ · X = étouffé ✕ · - = silence. Huit cases = 1 & 2 & 3 & 4 &.'}),
     field('Lien de la vidéo explicative', 'video', {mode: 'url', ph: 'https://www.youtube.com/watch?v=…'}),
+    field('Vidéo TikTok du tuto', 'tiktok', {mode: 'url', ph: 'https://www.tiktok.com/@compte/video/123…',
+      hint: 'Colle le lien complet de la vidéo. Un lien court (vm.tiktok.com) ne se lit pas ici : ouvre-le dans le navigateur et copie l’adresse complète.'}),
     field('Lien de la partition (PDF, tablature…)', 'score', {mode: 'url', ph: 'https://…'}),
     field('Notes', 'notes', {area: 1, rows: 4, ph: 'Passage difficile, astuce de doigté, version préférée…'}),
     err && el('div', {class: 'note', style: 'color:var(--bad)'}, err),
@@ -327,7 +334,7 @@ async function save() {
   if (!d.title.trim()) { err = 'Le titre est obligatoire.'; render(); document.getElementById('f-title')?.focus(); return; }
   const id = curId || 's' + Date.now().toString(36);
   const data = {title: d.title.trim(), artist: d.artist.trim(), key: d.key.trim(), capo: Math.max(0, +d.capo || 0), bpm: Math.max(0, +d.bpm || 0),
-    status: d.status, chords: d.chords, rhythm: d.rhythm.trim(), video: normUrl(d.video), score: normUrl(d.score), notes: d.notes, updatedAt: Date.now()};
+    status: d.status, chords: d.chords, rhythm: d.rhythm.trim(), video: normUrl(d.video), tiktok: normUrl(d.tiktok), score: normUrl(d.score), notes: d.notes, updatedAt: Date.now()};
   try { await put(id, data); go('detail', id); }
   catch { err = 'Enregistrement impossible pour le moment. Réessaie.'; render(); }
 }
