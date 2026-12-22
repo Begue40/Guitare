@@ -96,6 +96,7 @@ textarea{resize:vertical}
 .sg>div:first-child{min-width:0}
 .sg b{display:block;font:700 17px Georgia,serif}
 .sg span{color:var(--mut);font-size:13px}
+.toast{position:fixed;left:16px;right:16px;bottom:24px;z-index:9;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:15px;text-align:center;box-shadow:var(--shadow)}
 .sg-btns{display:flex;flex-direction:column;gap:6px;flex:none}
 .sg-btns .btn{margin:0;min-height:38px;padding:0 12px;font-size:14px;justify-content:center}
 .sg-btns button{min-height:38px;font-size:14px;border-radius:12px}
@@ -214,8 +215,17 @@ Greenwashing|Tryo|Am F C G|5|fr
 La demoiselle|Tryo|C Em F G||fr
 Toi et moi|Tryo|Am F G||fr`.split('\n').map(l => { const [title, artist, c, capo, fr] = l.split('|'); return {title, artist, chords: c.split(' '), capo: +capo || 0, fr: !!fr}; });
 // Recherche d'un tuto : YouTube et TikTok (TikTok bloque les robots, donc simples liens de recherche).
-const tutoLinks = q => [['YouTube', 'https://www.youtube.com/results?search_query='], ['TikTok', 'https://www.tiktok.com/search?q=']]
-  .map(([n, u]) => el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: u + encodeURIComponent(q + ' tuto guitare facile')}, '▶ ' + n));
+const tutoLinks = q => {
+  const text = q + ' tuto guitare facile';
+  // TikTok ignore la recherche dans le lien depuis une appli web : on copie le texte, il suffit de le coller.
+  const copy = () => {
+    try { navigator.clipboard.writeText(text); } catch {}
+    const t = el('div', {class: 'toast', role: 'status'}, 'Recherche copiée : colle-la dans la barre de TikTok.');
+    document.body.append(t); setTimeout(() => t.remove(), 5000);
+  };
+  return [['YouTube', 'https://www.youtube.com/results?search_query='], ['TikTok', 'https://www.tiktok.com/search?q=']]
+    .map(([n, u]) => el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: u + encodeURIComponent(text), onclick: n === 'TikTok' ? copy : null}, '▶ ' + n));
+};
 function chordSvg(name) {
   const [fr, fg] = CHORDS[name].split('/');
   const x0 = 14.5, y0 = 26, dx = 11, dy = 17, X = s => x0 + s * dx, Y = f => y0 + (f - 0.5) * dy;
