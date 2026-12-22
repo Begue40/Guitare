@@ -156,7 +156,66 @@ Sweet Caroline|Neil Diamond|C F G Am
 Hey Joe|Jimi Hendrix|C G D A E
 Ring of Fire|Johnny Cash|G C D
 Folsom Prison Blues|Johnny Cash|E A B7
-You Are My Sunshine|Jimmie Davis|G C D`.split('\n').map(l => { const [title, artist, c] = l.split('|'); return {title, artist, chords: c.split(' ')}; });
+You Are My Sunshine|Jimmie Davis|G C D
+Iko Iko|The Dixie Cups|C G
+Everyday People|Sly and the Family Stone|G C
+Give Peace a Chance|John Lennon|C G
+Banana Boat Song (Day-O)|Harry Belafonte|C G
+Summer of '69|Bryan Adams|D A
+Eleanor Rigby|The Beatles|Em C
+Californication|Red Hot Chili Peppers|Am F
+Take Me to Church|Hozier|Em Am
+Somebody That I Used to Know|Gotye|Dm C
+American Pie|Don McLean|G C D
+Werewolves of London|Warren Zevon|D C G
+Magic Carpet Ride|Steppenwolf|D C G
+The Middle|Jimmy Eat World|D A G
+Maggie May|Rod Stewart|A G D
+Don't Stop|Fleetwood Mac|E D A
+Rock and Roll|Led Zeppelin|A D E
+All the Small Things|Blink-182|C G F
+Hound Dog|Elvis Presley|C F G
+Bella Ciao|Traditionnel|Am Dm E7
+Hey Soul Sister|Train|C G Am F
+Baby|Justin Bieber|C Am F G
+Walking in Memphis|Marc Cohn|F G C Am
+More Than a Feeling|Boston|G C Em D
+Closing Time|Semisonic|G D Am C
+If It Makes You Happy|Sheryl Crow|Am C D G
+Island in the Sun|Weezer|Em Am D G
+Hit the Road Jack|Ray Charles|Am G F E7
+Save Your Tears|The Weeknd|C Am Em G
+I Want to Hold Your Hand|The Beatles|C D G Em
+Flowers|Miley Cyrus|Am Dm G C
+Mistral gagnant|Renaud|C G Am F||fr
+Les Champs-Élysées|Joe Dassin|G B7 Em G7 C A7 D D7||fr
+Né quelque part|Maxime Le Forestier|Em Cmaj7 D Am Am7 A||fr
+Je l'aime à mourir|Francis Cabrel|Am Dm F G C E|5|fr
+Je veux|Zaz|Am F G Dm E||fr
+Le vent nous portera|Noir Désir|Em D||fr
+J'ai laissé|Christophe Maé|C F Am G||fr
+C'est ma terre|Christophe Maé|Am F C G||fr
+Les mêmes que nous|Christophe Maé|G D Em C||fr
+Bouquet de roses|Christophe Maé|Am G Dm7 Dm C||fr
+Dernière danse|Kyo|Am F C G|5|fr
+Comme des enfants|Cœur de pirate|Em C G B7|3|fr
+Pour un infidèle|Cœur de pirate|G Em C D||fr
+Somnambule|Cœur de pirate|Em Am D C|1|fr
+Adieu|Cœur de pirate|Am Dm E E7 F C||fr
+Je m'en vais|Vianney|Em C D Bm Am G|3|fr
+Je te déteste|Vianney|D G A E|4|fr
+Quand j'étais chanteur|Vianney|G Bm Em C D Am|4|fr
+La promesse|Grégoire|Em C Am D G B7|3|fr
+Pompafric|Tryo|G C D||fr
+Mrs Roy|Tryo|Em D C||fr
+J'ai un but|Tryo|D C G||fr
+La misère d'en face|Tryo|Dm C F G||fr
+Greenwashing|Tryo|Am F C G|5|fr
+La demoiselle|Tryo|C Em F G||fr
+Toi et moi|Tryo|Am F G||fr`.split('\n').map(l => { const [title, artist, c, capo, fr] = l.split('|'); return {title, artist, chords: c.split(' '), capo: +capo || 0, fr: !!fr}; });
+// Recherche d'un tuto : YouTube et TikTok (TikTok bloque les robots, donc simples liens de recherche).
+const tutoLinks = q => [['YouTube', 'https://www.youtube.com/results?search_query='], ['TikTok', 'https://www.tiktok.com/search?q=']]
+  .map(([n, u]) => el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: u + encodeURIComponent(q + ' tuto guitare facile')}, '▶ ' + n));
 function chordSvg(name) {
   const [fr, fg] = CHORDS[name].split('/');
   const x0 = 14.5, y0 = 26, dx = 11, dy = 17, X = s => x0 + s * dx, Y = f => y0 + (f - 0.5) * dy;
@@ -319,6 +378,7 @@ function renderDetail(s) {
     s.tiktok ? [el('h2', {}, 'Tuto TikTok'), tiktokId(s.tiktok)
       ? el('iframe', {class: 'tt', src: 'https://www.tiktok.com/embed/v2/' + tiktokId(s.tiktok), title: 'Tuto TikTok', loading: 'lazy', allow: 'fullscreen; encrypted-media', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin'})
       : [link(s.tiktok, '▶ TikTok'), el('p', {class: 'note'}, 'Lien court : pour le lire ici, remplace-le par le lien complet (…/video/123…).')]] : null,
+    !s.tiktok && [el('h2', {}, 'Trouver un tuto'), el('div', {style: 'display:flex;gap:10px'}, tutoLinks(s.title + ' ' + s.artist))],
     (s.video || s.score) ? [el('h2', {}, 'Vidéo et partition'), link(s.video, '▶ Vidéo'), link(s.score, '♪ Partition')] : null,
     s.notes ? [el('h2', {}, 'Notes'), el('p', {class: 'notes'}, s.notes)] : null,
     el('div', {style: 'margin-top:32px'}, confirmDel
@@ -363,23 +423,24 @@ function renderChords() {
   const extra = [...new Set(songs.flatMap(songChords))].filter(c => !(c in CHORDS)).sort();
   const sum = el('div', {class: 'sticky', role: 'status'});
   const out = el('div');
-  let more = false;
+  let more = false, frOnly = false;
   const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
   // Suggestions hors carnet : morceaux du catalogue dont les accords sont (presque) tous connus.
   const discover = () => {
     if (!known.size) return [];
     const mine = new Set(songs.map(s => norm(s.title)));
-    const sug = CATALOG.filter(c => !mine.has(norm(c.title)) && c.chords.some(x => known.has(x))).map(c => ({...c, miss: c.chords.filter(x => !known.has(x))}));
+    const sug = CATALOG.filter(c => (!frOnly || c.fr) && !mine.has(norm(c.title)) && c.chords.some(x => known.has(x))).map(c => ({...c, miss: c.chords.filter(x => !known.has(x))}));
     const can = sug.filter(c => !c.miss.length), almost = sug.filter(c => c.miss.length === 1);
     const card = c => el('div', {class: 'sg'},
-      el('div', {}, el('b', {}, c.title), el('span', {}, c.artist + ' · ' + c.chords.join(' ') + (c.miss.length ? ' · Manque : ' + c.miss[0] : ''))),
-      el('div', {class: 'sg-btns'},
-        el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(c.title + ' ' + c.artist + ' tuto guitare facile')}, '▶ Tuto'),
-        el('button', {type: 'button', onclick: () => { importSongs([{title: c.title, artist: c.artist, chords: 'Accords: ' + c.chords.join(' '),
+      el('div', {}, el('b', {}, c.title), el('span', {}, c.artist + ' · ' + c.chords.join(' ') + (c.capo ? ' · capo ' + c.capo : '') + (c.miss.length ? ' · Manque : ' + c.miss[0] : ''))),
+      el('div', {class: 'sg-btns'}, tutoLinks(c.title + ' ' + c.artist),
+        el('button', {type: 'button', onclick: () => { importSongs([{title: c.title, artist: c.artist, capo: c.capo, chords: 'Accords: ' + c.chords.join(' '),
           notes: 'Ajouté depuis les suggestions : accords simplifiés, à vérifier avec le tuto.'}]); upd(); }}, '+ Ajouter')));
     const cut = a => more ? a : a.slice(0, 5);
+    const lang = el('div', {class: 'chips'}, [['Tous', false], ['🇫🇷 Français', true]].map(([n, v]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': frOnly === v, onclick: () => { frOnly = v; more = false; upd(); }}, n)));
     const total = can.length + almost.length, shown = cut(can).length + cut(almost).length;
     return [
+      lang,
       el('h2', {}, 'À découvrir : tu connais déjà les accords (' + can.length + ')'),
       can.length ? cut(can).map(card) : el('p', {class: 'empty'}, 'Rien de plus dans mon catalogue pour l’instant.'),
       almost.length ? [el('h2', {}, 'À découvrir : un seul accord à apprendre (' + almost.length + ')'), cut(almost).map(card)] : null,
