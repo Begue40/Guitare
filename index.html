@@ -87,6 +87,11 @@ textarea{resize:vertical}
 .pk-grid b{font:700 15px Georgia,serif}
 .pk-grid .cd{width:72px;height:90px}
 .tt{display:block;width:100%;max-width:325px;height:740px;border:0;border-radius:16px;margin:6px auto 0;background:var(--card)}
+.kn{position:relative}
+.kn[aria-pressed=true]{background:rgba(194,65,12,.13);border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.kn[aria-pressed=true]::after{content:"✓";position:absolute;top:2px;right:8px;color:var(--acc);font-weight:800}
+.pk-grid.full{max-height:none}
+.sticky{position:sticky;top:8px;z-index:5;background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 16px;font-weight:700;text-align:center;box-shadow:var(--shadow);margin:8px 0}
 </style>
 </head>
 <body>
@@ -142,7 +147,7 @@ function picker() {
 const tiktokId = u => /tiktok\.com\/.*?(?:video|v2)\/(\d{8,25})/i.exec(u || '')?.[1];
 const BLANK = {title:'',artist:'',key:'',capo:'',bpm:'',status:'new',chords:'',rhythm:'',video:'',tiktok:'',score:'',notes:''};
 
-let songs = [], ready = true, note = '', err = '';
+let songs = [], known = new Set(), ready = true, note = '', err = '';
 let view = 'list', curId = null, draft = null, q = '', filter = 'all', confirmDel = false, fillList = null;
 
 function el(tag, attrs = {}, ...kids) {
@@ -151,6 +156,7 @@ function el(tag, attrs = {}, ...kids) {
     if (k === 'class') e.className = v;
     else if (k === 'value') e.value = v;
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (typeof v === 'boolean' && k.startsWith('aria-')) e.setAttribute(k, String(v));
     else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
   }
   for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
@@ -170,7 +176,9 @@ const current = () => songs.find(s => s.id === curId);
 const KEY = 'guitare-morceaux-v1';
 function persist() { localStorage.setItem(KEY, JSON.stringify(songs)); }
 const BK = 'guitare-sauvegarde-le';
-const backupJson = () => JSON.stringify(songs.map(({id, updatedAt, ...r}) => r), null, 1);
+const KNOWN = 'guitare-accords-connus';
+const saveKnown = () => { try { localStorage.setItem(KNOWN, JSON.stringify([...known])); } catch {} };
+const backupJson = () => JSON.stringify({songs: songs.map(({id, updatedAt, ...r}) => r), chords: [...known]}, null, 1);
 const markBackup = () => { try { localStorage.setItem(BK, String(Date.now())); } catch {} };
 const needsBackup = () => { try { return songs.some(s => (s.updatedAt || 0) > (+localStorage.getItem(BK) || 0)); } catch { return false; } };
 // Feuille de partage (Enregistrer dans Fichiers) ; à défaut, téléchargement direct du fichier.
@@ -190,9 +198,11 @@ async function put(id, data) { songs = songs.filter(s => s.id !== id).concat({id
 async function del(id) { songs = songs.filter(s => s.id !== id); persist(); }
 
 function importSongs(data) {
-  if (!Array.isArray(data)) throw new Error('la liste doit être un tableau [ … ]');
+  const list = Array.isArray(data) ? data : data?.songs; // ancien format : simple tableau de morceaux
+  if (!Array.isArray(list)) throw new Error('format non reconnu');
+  const chords = Array.isArray(data?.chords) ? data.chords.filter(c => typeof c === 'string') : [];
   let n = 0;
-  for (const r of data) {
+  for (const r of list) {
     if (!r || typeof r.title !== 'string' || !r.title.trim()) continue;
     const str = k => typeof r[k] === 'string' ? r[k] : '';
     const id = songs.find(s => s.title.toLowerCase() === r.title.trim().toLowerCase())?.id || 's' + Date.now().toString(36) + n;
@@ -201,7 +211,8 @@ function importSongs(data) {
       chords: str('chords'), rhythm: str('rhythm'), video: normUrl(str('video')), tiktok: normUrl(str('tiktok')), score: normUrl(str('score')), notes: str('notes'), updatedAt: Date.now()});
     n++;
   }
-  if (!n) throw new Error('aucun morceau valide trouvé');
+  if (!n && !chords.length) throw new Error('aucun morceau valide trouvé');
+  chords.forEach(c => known.add(c)); saveKnown();
   persist();
   return n;
 }
@@ -210,7 +221,7 @@ function go(v, id = null) { view = v; curId = id; confirmDel = false; err = ''; 
 
 function render() {
   fillList = null;
-  $app.replaceChildren(view === 'form' ? renderForm() : view === 'io' ? renderIO() : view === 'detail' && current() ? renderDetail(current()) : renderList());
+  $app.replaceChildren(view === 'form' ? renderForm() : view === 'io' ? renderIO() : view === 'chords' ? renderChords() : view === 'detail' && current() ? renderDetail(current()) : renderList());
 }
 
 function renderList() {
@@ -233,6 +244,7 @@ function renderList() {
     }}, l)));
   return el('div', {},
     el('header', {class: 'hero'}, svgEl('span', '', 'lg'), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
+    el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('chords')}, 'Mes accords · morceaux que je peux jouer'),
     note && el('div', {class: 'note'}, note),
     songs.length && needsBackup() ? el('div', {class: 'note'}, 'Tes morceaux ne sont pas sauvegardés. ', el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarder')) : null,
     el('input', {type: 'search', placeholder: 'Rechercher un titre ou un artiste', value: q, 'aria-label': 'Rechercher', oninput: e => { q = e.target.value; fillList(); }}),
@@ -301,6 +313,39 @@ function renderForm() {
     el('button', {class: 'pri', style: 'width:100%;margin-top:20px', onclick: save}, 'Enregistrer'));
 }
 
+const songChords = s => [...new Set(parseSections(s.chords).flatMap(x => x.chords))];
+function renderChords() {
+  const extra = [...new Set(songs.flatMap(songChords))].filter(c => !(c in CHORDS)).sort();
+  const sum = el('div', {class: 'sticky', role: 'status'});
+  const out = el('div');
+  const upd = () => {
+    const rows = songs.map(s => ({s, all: songChords(s)})).filter(r => r.all.length).map(r => ({...r, miss: r.all.filter(c => !known.has(c))}));
+    const ok = rows.filter(r => !r.miss.length), one = known.size ? rows.filter(r => r.miss.length === 1) : [];
+    const card = (r, sub) => el('button', {class: 'song ' + r.s.status, onclick: () => go('detail', r.s.id)}, el('b', {}, r.s.title), el('span', {}, [r.s.artist, sub].filter(Boolean).join(' · ')));
+    sum.textContent = known.size + (known.size > 1 ? ' accords connus' : ' accord connu') + ' · ' + ok.length + (ok.length > 1 ? ' morceaux jouables' : ' morceau jouable');
+    const noChords = songs.length - rows.length;
+    out.replaceChildren(...[
+      el('h2', {}, 'Tu peux les jouer (' + ok.length + ')'),
+      ok.length ? ok.map(r => card(r)) : el('p', {class: 'empty'}, known.size ? 'Aucun morceau complet pour l’instant.' : 'Coche tes accords ci-dessus.'),
+      one.length ? [el('h2', {}, 'Il te manque un seul accord (' + one.length + ')'), one.map(r => card(r, 'Manque : ' + r.miss[0]))] : null,
+      noChords ? el('p', {class: 'note'}, noChords + (noChords > 1 ? ' morceaux n’ont' : ' morceau n’a') + ' pas d’accords saisis : ' + (noChords > 1 ? 'ils sont ignorés.' : 'il est ignoré.')) : null
+    ].flat(Infinity).filter(Boolean));
+  };
+  const grid = el('div', {class: 'pk-grid full'}, [...Object.keys(CHORDS), ...extra].map(n => {
+    const b = el('button', {type: 'button', class: 'kn', 'aria-pressed': known.has(n), 'aria-label': n, onclick: () => {
+      known.has(n) ? known.delete(n) : known.add(n);
+      b.setAttribute('aria-pressed', known.has(n)); saveKnown(); upd();
+    }}, el('b', {}, n));
+    if (n in CHORDS) b.append(svgBox(n));
+    return b;
+  }));
+  upd();
+  return el('div', {},
+    el('div', {class: 'bar'}, el('h1', {}, 'Mes accords'), el('button', {class: 'link', onclick: () => go('list')}, 'Retour')),
+    el('p', {class: 'note'}, 'Touche les accords que tu sais jouer. Les morceaux dont tous les accords sont cochés apparaissent plus bas.'),
+    sum, grid, out);
+}
+
 function renderIO() {
   const ta = el('textarea', {rows: 8, placeholder: 'Colle ici la liste de morceaux donnée par Claude…', 'aria-label': 'Liste de morceaux'});
   const msg = el('div', {class: 'note', hidden: true});
@@ -340,6 +385,7 @@ async function save() {
 }
 
 try { songs = JSON.parse(localStorage.getItem(KEY)) || []; } catch { note = 'Le stockage du navigateur est indisponible : les morceaux ne seront pas conservés.'; }
+try { known = new Set(JSON.parse(localStorage.getItem(KNOWN)) || []); } catch {}
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
