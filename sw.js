@@ -1,5 +1,5 @@
 // Incrémenter VERSION à chaque mise à jour des fichiers pour vider l'ancien cache.
-const VERSION = 'guitare-v11';
+const VERSION = 'guitare-v12';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 // skipWaiting + claim : la nouvelle version prend la main sans attendre la fermeture de l'appli.
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))))); });
