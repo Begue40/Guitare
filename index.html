@@ -92,6 +92,13 @@ textarea{resize:vertical}
 .kn[aria-pressed=true]::after{content:"✓";position:absolute;top:2px;right:8px;color:var(--acc);font-weight:800}
 .pk-grid.full{max-height:none}
 .sticky{position:sticky;top:8px;z-index:5;background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 16px;font-weight:700;text-align:center;box-shadow:var(--shadow);margin:8px 0}
+.sg{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:10px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.sg>div:first-child{min-width:0}
+.sg b{display:block;font:700 17px Georgia,serif}
+.sg span{color:var(--mut);font-size:13px}
+.sg-btns{display:flex;flex-direction:column;gap:6px;flex:none}
+.sg-btns .btn{margin:0;min-height:38px;padding:0 12px;font-size:14px;justify-content:center}
+.sg-btns button{min-height:38px;font-size:14px;border-radius:12px}
 </style>
 </head>
 <body>
@@ -112,6 +119,44 @@ const CHORDS = {
   Cmaj7: 'x32000/032000', Fmaj7: 'xx3210/003210', Am7: 'x02010/002010', Dm7: 'xx0211/000211', Em7: '020000/020000',
   Dsus2: 'xx0230/000120', Dsus4: 'xx0233/000123', Asus2: 'x02200/002300', Asus4: 'x02230/001230', A7sus4: 'x02030/002030', Cadd9: 'x32033/021034'
 };
+// Catalogue de morceaux connus : accords simplifiés et indicatifs (titre | artiste | accords).
+const CATALOG = `Knockin' on Heaven's Door|Bob Dylan|G D Am C
+Wonderwall|Oasis|Em G D A7sus4
+Stand by Me|Ben E. King|G Em C D
+Let It Be|The Beatles|C G Am F
+No Woman No Cry|Bob Marley|C G Am F
+Take Me Home, Country Roads|John Denver|G Em D C
+Sweet Home Alabama|Lynyrd Skynyrd|D C G
+Hallelujah|Leonard Cohen|C Am F G E7
+Riptide|Vance Joy|Am G C
+I'm Yours|Jason Mraz|C G Am F
+Perfect|Ed Sheeran|G Em C D
+Someone Like You|Adele|A E F#m D
+Zombie|The Cranberries|Em C G D
+Brown Eyed Girl|Van Morrison|G C D
+Ho Hey|The Lumineers|C F Am G
+Lean on Me|Bill Withers|C F G
+La Bamba|Ritchie Valens|C F G
+Wild Thing|The Troggs|A D E
+Louie Louie|The Kingsmen|A D Em
+Johnny B. Goode|Chuck Berry|A D E
+Three Little Birds|Bob Marley|A D E
+Ain't No Sunshine|Bill Withers|Am Em G Dm
+House of the Rising Sun|The Animals|Am C D F E
+Bad Moon Rising|Creedence Clearwater Revival|D A G
+Good Riddance (Time of Your Life)|Green Day|G Cadd9 D
+Let Her Go|Passenger|Am F C G
+Hey There Delilah|Plain White T's|D F#m Bm G A
+The Sound of Silence|Simon & Garfunkel|Am G C F
+Blowin' in the Wind|Bob Dylan|C F G Am
+Heart of Gold|Neil Young|Em G D C
+Wish You Were Here|Pink Floyd|Em7 G A7sus4 C D Am
+Twist and Shout|The Beatles|D G A
+Sweet Caroline|Neil Diamond|C F G Am
+Hey Joe|Jimi Hendrix|C G D A E
+Ring of Fire|Johnny Cash|G C D
+Folsom Prison Blues|Johnny Cash|E A B7
+You Are My Sunshine|Jimmie Davis|G C D`.split('\n').map(l => { const [title, artist, c] = l.split('|'); return {title, artist, chords: c.split(' ')}; });
 function chordSvg(name) {
   const [fr, fg] = CHORDS[name].split('/');
   const x0 = 14.5, y0 = 26, dx = 11, dy = 17, X = s => x0 + s * dx, Y = f => y0 + (f - 0.5) * dy;
@@ -318,6 +363,32 @@ function renderChords() {
   const extra = [...new Set(songs.flatMap(songChords))].filter(c => !(c in CHORDS)).sort();
   const sum = el('div', {class: 'sticky', role: 'status'});
   const out = el('div');
+  let more = false;
+  const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  // Suggestions hors carnet : morceaux du catalogue dont les accords sont (presque) tous connus.
+  const discover = () => {
+    if (!known.size) return [];
+    const mine = new Set(songs.map(s => norm(s.title)));
+    const sug = CATALOG.filter(c => !mine.has(norm(c.title)) && c.chords.some(x => known.has(x))).map(c => ({...c, miss: c.chords.filter(x => !known.has(x))}));
+    const can = sug.filter(c => !c.miss.length), almost = sug.filter(c => c.miss.length === 1);
+    const card = c => el('div', {class: 'sg'},
+      el('div', {}, el('b', {}, c.title), el('span', {}, c.artist + ' · ' + c.chords.join(' ') + (c.miss.length ? ' · Manque : ' + c.miss[0] : ''))),
+      el('div', {class: 'sg-btns'},
+        el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(c.title + ' ' + c.artist + ' tuto guitare facile')}, '▶ Tuto'),
+        el('button', {type: 'button', onclick: () => { importSongs([{title: c.title, artist: c.artist, chords: 'Accords: ' + c.chords.join(' '),
+          notes: 'Ajouté depuis les suggestions : accords simplifiés, à vérifier avec le tuto.'}]); upd(); }}, '+ Ajouter')));
+    const cut = a => more ? a : a.slice(0, 5);
+    const total = can.length + almost.length, shown = cut(can).length + cut(almost).length;
+    return [
+      el('h2', {}, 'À découvrir : tu connais déjà les accords (' + can.length + ')'),
+      can.length ? cut(can).map(card) : el('p', {class: 'empty'}, 'Rien de plus dans mon catalogue pour l’instant.'),
+      almost.length ? [el('h2', {}, 'À découvrir : un seul accord à apprendre (' + almost.length + ')'), cut(almost).map(card)] : null,
+      total > shown ? el('button', {style: 'width:100%;margin-top:12px', onclick: () => { more = true; upd(); }}, 'Voir les ' + (total - shown) + ' autres') : null,
+      el('p', {class: 'note'}, 'Accords simplifiés et indicatifs, tirés d’un petit catalogue : vérifie-les avec le tuto.'),
+      known.size > 1 ? el('a', {class: 'btn', style: 'width:100%;justify-content:center', target: '_blank', rel: 'noopener noreferrer',
+        href: 'https://www.google.com/search?q=' + encodeURIComponent('chansons faciles guitare accords ' + [...known].slice(0, 6).join(' '))}, 'Chercher d’autres morceaux sur internet') : null
+    ];
+  };
   const upd = () => {
     const rows = songs.map(s => ({s, all: songChords(s)})).filter(r => r.all.length).map(r => ({...r, miss: r.all.filter(c => !known.has(c))}));
     const ok = rows.filter(r => !r.miss.length), one = known.size ? rows.filter(r => r.miss.length === 1) : [];
@@ -329,6 +400,7 @@ function renderChords() {
       ok.length ? ok.map(r => card(r)) : el('p', {class: 'empty'}, known.size ? 'Aucun morceau complet pour l’instant.' : 'Coche tes accords ci-dessus.'),
       one.length ? [el('h2', {}, 'Il te manque un seul accord (' + one.length + ')'), one.map(r => card(r, 'Manque : ' + r.miss[0]))] : null,
       noChords ? el('p', {class: 'note'}, noChords + (noChords > 1 ? ' morceaux n’ont' : ' morceau n’a') + ' pas d’accords saisis : ' + (noChords > 1 ? 'ils sont ignorés.' : 'il est ignoré.')) : null
+      , discover()
     ].flat(Infinity).filter(Boolean));
   };
   const grid = el('div', {class: 'pk-grid full'}, [...Object.keys(CHORDS), ...extra].map(n => {
