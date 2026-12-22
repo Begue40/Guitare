@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <style>
 :root{--bg:#fbf6ee;--card:#fffdf9;--ink:#2a1d14;--mut:#85766a;--line:#eadfce;--acc:#c2410c;--on-acc:#fff;--deep:#7f1d1d;--ok:#2f7d4f;--mid:#c27c0e;--new:#a3978b;--bad:#b42318;--shadow:0 1px 2px rgba(60,30,10,.06),0 6px 16px rgba(60,30,10,.07)}
 @media(prefers-color-scheme:dark){:root{--bg:#16110d;--card:#211a14;--ink:#f6ede2;--mut:#ab9c8c;--line:#3a3027;--acc:#f58a4b;--on-acc:#1a110b;--deep:#b9432c;--ok:#6fcf97;--mid:#e8b95c;--new:#8d8174;--bad:#ff8a80;--shadow:0 1px 2px rgba(0,0,0,.4),0 6px 16px rgba(0,0,0,.35)}}
@@ -28,7 +29,7 @@ button.pri{background:linear-gradient(135deg,var(--acc),var(--deep));color:#fff;
 button.danger{color:var(--bad);border-color:var(--bad);background:transparent}
 button.link{border:0;background:none;color:var(--acc);padding:0 4px;font-weight:700}
 .hero{display:flex;align-items:center;gap:14px;padding:18px;border-radius:24px;color:#fff7ed;background:radial-gradient(120% 140% at 100% 0,#f9731666 0,transparent 55%),linear-gradient(135deg,#9a1b1b,#5b1111);box-shadow:var(--shadow);margin-bottom:16px}
-.hero svg{width:64px;height:64px;flex:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.35))}
+.hero img{width:64px;height:64px;border-radius:15px;flex:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.35))}
 .hero h1{font-size:26px}
 .hero p{margin:4px 0 0;opacity:.8;font-size:14px;letter-spacing:.04em}
 .count{color:var(--mut);font-size:14px;margin:14px 2px 0}
@@ -68,7 +69,7 @@ textarea{resize:vertical}
 .seg button[aria-pressed=true]{background:var(--acc);color:var(--on-acc);border-color:var(--acc);font-weight:700}
 .note{margin:10px 0;padding:10px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:14px}
 .empty{text-align:center;color:var(--mut);padding:36px 12px}
-.empty svg{width:84px;height:84px;display:block;margin:0 auto 14px;opacity:.9}
+.empty img{width:84px;height:84px;border-radius:20px;display:block;margin:0 auto 14px}
 .fab{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;padding:0;font-size:34px;line-height:1;box-shadow:0 8px 20px rgba(127,29,29,.45)}
 .cd{width:84px;height:104px;color:var(--ink)}
 .cd .pt{fill:var(--acc)}
@@ -109,8 +110,7 @@ const $app = document.getElementById('app');
 const STATUS = {new:'À apprendre', wip:'En cours', done:'Maîtrisé'};
 const ARROW = {D:'↓',B:'↓',U:'↑',H:'↑',X:'✕','-':'·','.':'·'};
 const COUNT = ['1','&','2','&','3','&','4','&'];
-const logo = (id = 'g') => `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#b91c1c"/></linearGradient></defs><rect width="100" height="100" rx="24" fill="url(#${id})"/><path d="M50 19c-15 0-28 3-29 14-1 15 16 41 29 48 13-7 30-33 29-48-1-11-14-14-29-14z" fill="#fff7ed"/><path d="M33 37q17-5 34 0" stroke="#e7d3bd" stroke-width="2" fill="none"/><ellipse cx="45" cy="62" rx="7.5" ry="5.5" fill="#9a1b1b" transform="rotate(-20 45 62)"/><rect x="50.5" y="38" width="3.2" height="23" rx="1.2" fill="#9a1b1b"/><path d="M53.7 38c5 .5 9 3 8.5 9.5-2.5-4-5-5-8.5-5z" fill="#9a1b1b"/></svg>`;
-const svgEl = (tag, cls, id) => { const e = el(tag, {class: cls}); e.innerHTML = logo(id); return e; };
+const svgEl = (tag, cls) => el(tag, {class: cls}, el('img', {src: 'icon-192.png', alt: '', width: 64, height: 64}));
 // Accords : frettes / doigts pour les 6 cordes, du mi grave au mi aigu (x = corde non jouée, 0 = à vide).
 // shortcut: diagrammes limités aux frettes 1 à 4 ; un accord absent de la liste s'affiche sans diagramme.
 const CHORDS = {
@@ -349,7 +349,7 @@ function renderList() {
     box.replaceChildren(...(rows.length ? rows.map(s => el('button', {class: 'song ' + s.status, onclick: () => go('detail', s.id)},
       el('b', {}, s.title),
       el('span', {}, el('i', {class: 'dot ' + s.status}), [s.artist, STATUS[s.status]].filter(Boolean).join(' · '))))
-      : [el('div', {class: 'empty'}, songs.length ? null : svgEl('div', '', 'le'), songs.length ? 'Aucun morceau ne correspond.' : 'Ton carnet est vide. Ajoute ton premier morceau avec le bouton « + ».')]));
+      : [el('div', {class: 'empty'}, songs.length ? null : svgEl('div', ''), songs.length ? 'Aucun morceau ne correspond.' : 'Ton carnet est vide. Ajoute ton premier morceau avec le bouton « + ».')]));
   };
   fillList();
   const chips = el('div', {class: 'chips'}, [['all', 'Tous'], ...Object.entries(STATUS)].map(([k, l]) =>
@@ -357,7 +357,7 @@ function renderList() {
       filter = k; chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget)); fillList();
     }}, l)));
   return el('div', {},
-    el('header', {class: 'hero'}, svgEl('span', '', 'lg'), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
+    el('header', {class: 'hero'}, svgEl('span', ''), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
     el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('chords')}, 'Mes accords · morceaux que je peux jouer'),
     note && el('div', {class: 'note'}, note),
     songs.length && needsBackup() ? el('div', {class: 'note'}, 'Tes morceaux ne sont pas sauvegardés. ', el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarder')) : null,
