@@ -556,7 +556,7 @@ function renderTuner() {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       await ctx.resume();
       const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
-      const an = ctx.createAnalyser(); an.fftSize = 4096; ctx.createMediaStreamSource(stream).connect(an);
+      const an = ctx.createAnalyser(); an.fftSize = 4096; micGraph(ctx, stream, an);
       tuner = {ctx, stream, an, timer: setInterval(tick, 60)};
       sub.textContent = 'À l’écoute'; idle(); btn.textContent = 'Arrêter le micro';
     } catch (e) {
@@ -601,7 +601,7 @@ const TEMPLATES = Object.keys(CHORDS).map(name => {
 // db : spectre en dB (AnalyserNode.getFloatFrequencyData). Renvoie 12 énergies de notes (pics seulement, 80–2000 Hz).
 function chromaOf(db, sr) {
   const N = db.length * 2, kmin = Math.ceil(80 * N / sr), kmax = Math.min(db.length - 2, Math.floor(2000 * N / sr)), ch = new Float32Array(12);
-  let mx = 0; for (let k = kmin; k <= kmax; k++) mx = Math.max(mx, db[k]);
+  let mx = -Infinity; for (let k = kmin; k <= kmax; k++) mx = Math.max(mx, db[k]);
   if (mx < -80) return null; // trop silencieux
   for (let k = kmin; k <= kmax; k++) {
     if (db[k] < mx - 30 || db[k] < db[k - 1] || db[k] <= db[k + 1]) continue;
@@ -609,6 +609,17 @@ function chromaOf(db, sr) {
     ch[pc] += Math.sqrt(10 ** (db[k] / 20));
   }
   const n = Math.hypot(...ch); return n ? ch.map(x => x / n) : null;
+}
+// Safari/iOS ne traite pas toujours un analyseur qui n'est relié à rien : on le relie à la sortie avec un gain nul (aucun son).
+function micGraph(ctx, stream, an) {
+  const z = ctx.createGain(); z.gain.value = 0;
+  ctx.createMediaStreamSource(stream).connect(an); an.connect(z); z.connect(ctx.destination);
+}
+// Score 0..1 d'un accord précis dans un chromagramme, et règle « l'accord visé est bien joué » (tolérante : il suffit qu'il colle et qu'aucun autre ne colle nettement mieux).
+function chordScore(ch, name) { const t = TEMPLATES.find(x => x.name === name); let s = 0; for (let i = 0; i < 12; i++) s += ch[i] * t.v[i]; return s * t.pen; }
+function chordFits(ch, name) {
+  const s = chordScore(ch, name); if (s < 0.75) return false;
+  return TEMPLATES.every(t => chordScore(ch, t.name) <= s / 0.9);
 }
 function bestChord(ch) {
   let best = null, bs = 0;
@@ -695,7 +706,7 @@ function renderSearch() {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
       const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
-      const an = ctx.createAnalyser(); an.fftSize = 16384; an.smoothingTimeConstant = 0.3; ctx.createMediaStreamSource(stream).connect(an);
+      const an = ctx.createAnalyser(); an.fftSize = 16384; an.smoothingTimeConstant = 0.3; micGraph(ctx, stream, an);
       const td = new Float32Array(an.fftSize), db = new Float32Array(an.frequencyBinCount), L = {ctx, stream, labels: [], ts: [], vals: [], t0: performance.now(), n: 0};
       L.timer = setInterval(() => {
         an.getFloatTimeDomainData(td); let e = 0; for (let i = td.length - 1024; i < td.length; i++) e += td[i] * td[i];
@@ -812,11 +823,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopG
 function renderGame() {
   stopGame();
   const rt = gameRt = {raf: 0, mic: 0}, pool = gamePool(), recKey = 'guitare-jeu-record', lvKey = 'guitare-jeu-niveau';
-  let g = null, idle = Object.assign(newGame(pool), {banner: 0}), last = 0, shown = 0, heard = '';
+  let g = null, idle = Object.assign(newGame(pool), {banner: 0}), last = 0, shown = 0, heard = '', level = 0;
   let best = 0, unlocked = 1, mode = 'micro'; try { best = +localStorage.getItem(recKey) || 0; unlocked = Math.min(GAME_LEVELS, +localStorage.getItem(lvKey) || 1); } catch {}
   const cv = el('canvas', {width: GAME.W, height: GAME.H, style: 'width:100%;display:block;border-radius:16px', role: 'img', 'aria-label': 'Jeu : saute en jouant des accords'});
   const c2 = cv.getContext && cv.getContext('2d');
-  const info = el('div', {class: 'note'}), keys = el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;margin:10px 0'}), menu = el('div', {class: 'note'}), err = el('div', {class: 'note', hidden: true});
+  const bar = el('i', {style: 'display:block;height:100%;width:0;background:var(--acc);border-radius:4px'}), meter = el('div', {style: 'height:8px;background:var(--line);border-radius:4px;margin:0 0 8px', hidden: true}, bar), info = el('div', {class: 'note'}), keys = el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;margin:10px 0'}), menu = el('div', {class: 'note'}), err = el('div', {class: 'note', hidden: true});
   const press = ch => { if (g && !g.over) gameJump(g, ch); };
   const drawKeys = L => { keys.replaceChildren(...pool.slice(0, gameCount(pool, L)).map(ch => el('button', {type: 'button', style: 'min-width:62px;font-weight:700', onclick: () => press(ch)}, ch))); shown = L; };
   const showMenu = txt => {
@@ -837,10 +848,18 @@ function renderGame() {
       const ctx = rt.ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
       rt.stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
       if (gameRt !== rt) { rt.stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {}); return false; } // on a quitté l'écran pendant la demande
-      const an = ctx.createAnalyser(); an.fftSize = 16384; an.smoothingTimeConstant = 0; ctx.createMediaStreamSource(rt.stream).connect(an);
-      const db = new Float32Array(an.frequencyBinCount); let prev = null;
+      const an = ctx.createAnalyser(); an.fftSize = 16384; an.smoothingTimeConstant = 0; micGraph(ctx, rt.stream, an);
+      const db = new Float32Array(an.frequencyBinCount), td = new Float32Array(1024); let streak = 0;
       // shortcut: un accord tenu re-déclenche le saut dès qu'il correspond à l'obstacle suivant ; à raffiner (détecter l'attaque) si ça gêne.
-      rt.mic = setInterval(() => { an.getFloatFrequencyData(db); const ch = chromaOf(db, ctx.sampleRate), c = ch && bestChord(ch); heard = c || ''; if (c && c === prev) press(c); prev = c; }, 100);
+      rt.mic = setInterval(() => {
+        an.getFloatTimeDomainData(td); let e = 0; for (const v of td) e += v * v;
+        level = Math.max(0, Math.min(1, (20 * Math.log10(Math.sqrt(e / td.length) + 1e-9) + 60) / 50)); // -60 dB → 0, -10 dB → 1
+        an.getFloatFrequencyData(db); const ch = chromaOf(db, ctx.sampleRate);
+        heard = ch ? bestChord(ch) || '' : '';
+        const o = g && !g.over && nextObs(g);
+        streak = ch && o && chordFits(ch, o.chord) ? streak + 1 : 0; // 2 lectures de suite (0,2 s) pour ignorer les bruits isolés
+        if (streak >= 2) press(o.chord);
+      }, 100);
       return true;
     } catch (e) { err.textContent = e && e.name === 'NotAllowedError' ? "Micro refusé. Autorise-le dans Réglages › Safari › Micro, puis rouvre l'appli." : "Impossible d'utiliser le micro : " + (e.message || e.name); err.hidden = false; return false; }
   }
@@ -850,13 +869,14 @@ function renderGame() {
     const s = g || idle;
     if (g && !g.over) { gameStep(g, dt); if (g.level > unlocked) { unlocked = g.level; try { localStorage.setItem(lvKey, String(unlocked)); } catch {} } if (g.over) { if (g.score > best) { best = g.score; try { localStorage.setItem(recKey, String(best)); } catch {} } showMenu((g.won ? 'Bravo, tous les niveaux sont finis ! Score ' : 'Perdu ! Score ') + g.score + ' · niveau ' + g.level + ' · record ' + best); } }
     if (g && g.level !== shown) drawKeys(g.level);
-    info.textContent = (rt.mic ? 'Micro : ' + (heard ? 'j’entends ' + heard : '…') : g ? 'Mode boutons' : 'Choisis un niveau pour commencer') + (g && g.msg ? ' · ' + g.msg : '') + (best ? ' · record ' + best : '');
+    info.textContent = (rt.mic ? 'Micro : ' + (heard ? 'j’entends ' + heard : 'rien d’audible') : g ? 'Mode boutons' : 'Choisis un niveau pour commencer') + (g && g.msg ? ' · ' + g.msg : '') + (best ? ' · record ' + best : '');
+    meter.hidden = !rt.mic; bar.style.width = Math.round(level * 100) + '%';
     if (c2) drawGame(c2, s);
   };
   drawKeys(1);
   showMenu('Un obstacle arrive : joue l’accord écrit dessus pour sauter. Tous les accords y passent, des plus faciles aux plus durs : à chaque niveau, ça va plus vite et de nouveaux accords arrivent. Réussis un niveau pour débloquer le suivant.');
   rt.raf = requestAnimationFrame(frame);
-  return el('div', {}, el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'), el('h2', {}, 'Jeu · saute avec un accord'), cv, info, err, keys, menu);
+  return el('div', {}, el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'), el('h2', {}, 'Jeu · saute avec un accord'), cv, info, meter, err, keys, menu);
 }
 
 function renderIO() {
