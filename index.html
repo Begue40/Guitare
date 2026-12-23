@@ -367,7 +367,7 @@ function renderList() {
     el('header', {class: 'hero'}, svgEl('span', ''), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
     el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('chords')}, 'Mes accords · morceaux que je peux jouer'),
     el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('tuner')}, 'Accordeur · accorder ma guitare'),
-    el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('search')}, 'Recherche · trouver les accords d’un morceau'),
+    el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('search')}, 'Recherche de morceau · accords, tab, écoute'),
     note && el('div', {class: 'note'}, note),
     songs.length && needsBackup() ? el('div', {class: 'note'}, 'Tes morceaux ne sont pas sauvegardés. ', el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarder')) : null,
     el('input', {type: 'search', placeholder: 'Rechercher un titre ou un artiste', value: q, 'aria-label': 'Rechercher', oninput: e => { q = e.target.value; fillList(); }}),
