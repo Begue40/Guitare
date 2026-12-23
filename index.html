@@ -87,6 +87,7 @@ textarea{resize:vertical}
 .pk-grid button{display:flex;flex-direction:column;align-items:center;padding:6px 0 0;min-height:0;border-radius:12px}
 .pk-grid b{font:700 15px Georgia,serif}
 .pk-grid .cd{width:72px;height:90px}
+.gq{display:flex;gap:10px;margin:10px 0}.gq>div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 6px;text-align:center}.gq b{display:block;font-size:20px}.gq small{display:block;color:var(--mut);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}.gq .now{border-color:var(--acc);border-width:2px}.gq .now .cd{width:105px;height:130px}.gq .nxt{opacity:.8}.gq .nxt .cd{width:76px;height:94px}
 .tt{display:block;width:100%;max-width:325px;height:740px;border:0;border-radius:16px;margin:6px auto 0;background:var(--card)}
 .kn{position:relative}
 .kn[aria-pressed=true]{background:rgba(168,84,15,.14);border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
@@ -823,11 +824,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopG
 function renderGame() {
   stopGame();
   const rt = gameRt = {raf: 0, mic: 0}, pool = gamePool(), recKey = 'guitare-jeu-record', lvKey = 'guitare-jeu-niveau';
-  let g = null, idle = Object.assign(newGame(pool), {banner: 0}), last = 0, shown = 0, heard = '', level = 0;
+  let g = null, idle = Object.assign(newGame(pool), {banner: 0}), last = 0, shown = 0, heard = '', level = 0, panelKey = '';
   let best = 0, unlocked = 1, mode = 'micro'; try { best = +localStorage.getItem(recKey) || 0; unlocked = Math.min(GAME_LEVELS, +localStorage.getItem(lvKey) || 1); } catch {}
   const cv = el('canvas', {width: GAME.W, height: GAME.H, style: 'width:100%;display:block;border-radius:16px', role: 'img', 'aria-label': 'Jeu : saute en jouant des accords'});
   const c2 = cv.getContext && cv.getContext('2d');
-  const bar = el('i', {style: 'display:block;height:100%;width:0;background:var(--acc);border-radius:4px'}), meter = el('div', {style: 'height:8px;background:var(--line);border-radius:4px;margin:0 0 8px', hidden: true}, bar), info = el('div', {class: 'note'}), keys = el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;margin:10px 0'}), menu = el('div', {class: 'note'}), err = el('div', {class: 'note', hidden: true});
+  const panel = el('div', {class: 'gq'}), bar = el('i', {style: 'display:block;height:100%;width:0;background:var(--acc);border-radius:4px'}), meter = el('div', {style: 'height:8px;background:var(--line);border-radius:4px;margin:0 0 8px', hidden: true}, bar), info = el('div', {class: 'note'}), keys = el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;margin:10px 0'}), menu = el('div', {class: 'note'}), err = el('div', {class: 'note', hidden: true});
   const press = ch => { if (g && !g.over) gameJump(g, ch); };
   const drawKeys = L => { keys.replaceChildren(...pool.slice(0, gameCount(pool, L)).map(ch => el('button', {type: 'button', style: 'min-width:62px;font-weight:700', onclick: () => press(ch)}, ch))); shown = L; };
   const showMenu = txt => {
@@ -870,13 +871,15 @@ function renderGame() {
     if (g && !g.over) { gameStep(g, dt); if (g.level > unlocked) { unlocked = g.level; try { localStorage.setItem(lvKey, String(unlocked)); } catch {} } if (g.over) { if (g.score > best) { best = g.score; try { localStorage.setItem(recKey, String(best)); } catch {} } showMenu((g.won ? 'Bravo, tous les niveaux sont finis ! Score ' : 'Perdu ! Score ') + g.score + ' · niveau ' + g.level + ' · record ' + best); } }
     if (g && g.level !== shown) drawKeys(g.level);
     info.textContent = (rt.mic ? 'Micro : ' + (heard ? 'j’entends ' + heard : 'rien d’audible') : g ? 'Mode boutons' : 'Choisis un niveau pour commencer') + (g && g.msg ? ' · ' + g.msg : '') + (best ? ' · record ' + best : '');
+    const nw = nextObs(s), nx = nw && s.obs.slice(s.obs.indexOf(nw) + 1).find(o => !o.done), key = (nw ? nw.chord : '') + '|' + (nx ? nx.chord : '');
+    if (key !== panelKey) { panelKey = key; panel.replaceChildren(...[[nw, 'now', 'À jouer maintenant'], [nx, 'nxt', 'Ensuite']].map(([o, c, lbl]) => el('div', {class: c}, el('small', {}, lbl), o ? [svgBox(o.chord), el('b', {}, o.chord)] : el('b', {}, '–')))); }
     meter.hidden = !rt.mic; bar.style.width = Math.round(level * 100) + '%';
     if (c2) drawGame(c2, s);
   };
   drawKeys(1);
   showMenu('Un obstacle arrive : joue l’accord écrit dessus pour sauter. Tous les accords y passent, des plus faciles aux plus durs : à chaque niveau, ça va plus vite et de nouveaux accords arrivent. Réussis un niveau pour débloquer le suivant.');
   rt.raf = requestAnimationFrame(frame);
-  return el('div', {}, el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'), el('h2', {}, 'Jeu · saute avec un accord'), cv, info, meter, err, keys, menu);
+  return el('div', {}, el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'), el('h2', {}, 'Jeu · saute avec un accord'), cv, panel, info, meter, err, keys, menu);
 }
 
 function renderIO() {
