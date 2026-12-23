@@ -728,22 +728,24 @@ function renderSearch() {
 // ---- Jeu : on saute en jouant l'accord affiché sur l'obstacle ----
 const GAME = {W: 400, H: 240, GY: 200, PX: 70, G: 1100, V0: 560};
 const HEAD = new Image(); HEAD.src = 'tete.png';
-// Sans Cmaj7, Em7 et A7sus4 : le micro les confond avec d'autres accords.
-const GAME_OK = ['Em', 'Am', 'C', 'G', 'D', 'E', 'A', 'Dm', 'F', 'E7', 'D7', 'A7', 'G7', 'C7', 'Bm', 'F#m', 'B7', 'Dsus2', 'Dsus4', 'Asus2', 'Asus4', 'Cadd9', 'Am7', 'Dm7', 'Fmaj7'];
-// Accords connus d'abord ; s'il y en a moins de 3, on complète avec les accords de base.
-const gamePool = () => { const p = GAME_OK.filter(c => known.has(c)); for (const c of ['Em', 'Am', 'C', 'G', 'D']) if (p.length < 3 && !p.includes(c)) p.push(c); return p; };
+// Tous les accords de la bibliothèque, du plus facile au plus dur (barrés en dernier). Sans Cmaj7, Em7 et A7sus4 : le micro les confond avec d'autres accords.
+const GAME_POOL = ['Em', 'Am', 'E', 'A', 'D', 'C', 'G', 'Dm', 'E7', 'A7', 'D7', 'Dsus2', 'Asus2', 'Cadd9', 'Am7', 'Dsus4', 'Asus4', 'G7', 'C7', 'Dm7', 'F', 'Fmaj7', 'Bm', 'F#m', 'B7'];
+const GAME_LEVELS = 12; // au niveau 12, les 25 accords sont en jeu
+const gamePool = () => GAME_POOL;
+const gameCount = (pool, L) => Math.min(pool.length, 1 + 2 * L); // niveau 1 : 3 accords, puis +2 par niveau
 // Plus le niveau monte, plus ça va vite (vitesse plafonnée à 520 px/s : au-delà c'est injouable avec la latence du micro), avec des obstacles plus rapprochés et plus d'accords.
 const gameLevel = L => ({speed: Math.min(520, 200 * 1.13 ** (L - 1)), gap: Math.max(1.3, 3 - 0.25 * (L - 1)), count: 5 + L});
 function startLevel(g) {
-  const p = gameLevel(g.level), ch = g.pool.slice(0, Math.min(g.pool.length, 2 + g.level));
+  const p = gameLevel(g.level), ch = g.pool.slice(0, gameCount(g.pool, g.level)), nw = ch.slice(-2); // nw : les accords les plus durs, tirés plus souvent
+  g.fresh = g.pool.slice(g.level === 1 ? 0 : gameCount(g.pool, g.level - 1), ch.length);
   let prev = null;
   g.obs = Array.from({length: p.count}, (_, i) => {
-    let c = ch[Math.floor(Math.random() * ch.length)]; if (c === prev && ch.length > 1) c = ch[(ch.indexOf(c) + 1) % ch.length]; prev = c;
+    const src = Math.random() < 0.4 ? nw : ch; let c = src[Math.floor(Math.random() * src.length)]; if (c === prev && ch.length > 1) c = ch[(ch.indexOf(c) + 1) % ch.length]; prev = c;
     return {x: GAME.W + p.speed * 1.5 + i * p.gap * p.speed, w: 26, h: 34, chord: c, done: false};
   });
   g.banner = 1.4;
 }
-const newGame = pool => { const g = {pool, level: 1, lives: 3, score: 0, y: 0, vy: 0, dist: 0, inv: 0, cd: 0, banner: 0, flash: 0, over: false, msg: ''}; startLevel(g); return g; };
+const newGame = (pool, level = 1) => { const g = {pool, level, lives: 3, score: 0, y: 0, vy: 0, dist: 0, inv: 0, cd: 0, banner: 0, flash: 0, over: false, msg: ''}; startLevel(g); return g; };
 const nextObs = g => g.obs.find(o => !o.done && o.x + o.w / 2 > GAME.PX);
 function gameJump(g, chord) {
   const o = nextObs(g);
@@ -766,7 +768,11 @@ function gameStep(g, dt) {
     } else if (o.x + o.w < GAME.PX - HW) { o.done = true; g.score += 10 * g.level; }
   }
   g.obs = g.obs.filter(o => !o.hit && o.x > -60);
-  if (g.obs.every(o => o.done)) { g.level++; g.score += 50; g.msg = ''; startLevel(g); }
+  if (g.obs.every(o => o.done)) {
+    g.score += 50; g.msg = '';
+    if (g.level >= GAME_LEVELS) { g.over = g.won = true; return; }
+    g.level++; startLevel(g);
+  }
 }
 function drawGame(c, g) {
   const {W, H, GY, PX} = GAME, CR = '#f6efe3', AM = '#e8a24a', NV = '#17212b';
@@ -794,7 +800,7 @@ function drawGame(c, g) {
   const q = g.obs.filter(o => !o.done).slice(0, 3).map(o => o.chord);
   c.textAlign = 'center'; c.font = 'bold 14px system-ui,sans-serif'; c.fillStyle = AM; c.fillText(q.length ? 'À jouer : ' + q.join('  ›  ') : '', W / 2, 46);
   if (g.flash > 0) { c.fillStyle = 'rgba(200,50,40,' + g.flash * 1.6 + ')'; c.fillRect(0, 0, W, H); }
-  if (g.banner > 0) { c.fillStyle = CR; c.font = 'bold 30px system-ui,sans-serif'; c.fillText('Niveau ' + g.level, W / 2, 110); }
+  if (g.banner > 0) { c.fillStyle = CR; c.font = 'bold 30px system-ui,sans-serif'; c.fillText('Niveau ' + g.level, W / 2, 110); c.font = 'bold 15px system-ui,sans-serif'; c.fillStyle = AM; c.fillText((g.fresh.length === gameCount(g.pool, g.level) ? 'Accords : ' : 'Nouveaux : ') + g.fresh.join('  '), W / 2, 136); }
 }
 let gameRt = null;
 function stopGame() {
@@ -805,19 +811,25 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopG
 
 function renderGame() {
   stopGame();
-  const rt = gameRt = {raf: 0, mic: 0}, pool = gamePool(), recKey = 'guitare-jeu-record';
-  let g = null, idle = newGame(pool), last = 0, shown = 0, heard = '';
-  let best = 0; try { best = +localStorage.getItem(recKey) || 0; } catch {}
+  const rt = gameRt = {raf: 0, mic: 0}, pool = gamePool(), recKey = 'guitare-jeu-record', lvKey = 'guitare-jeu-niveau';
+  let g = null, idle = Object.assign(newGame(pool), {banner: 0}), last = 0, shown = 0, heard = '';
+  let best = 0, unlocked = 1, mode = 'micro'; try { best = +localStorage.getItem(recKey) || 0; unlocked = Math.min(GAME_LEVELS, +localStorage.getItem(lvKey) || 1); } catch {}
   const cv = el('canvas', {width: GAME.W, height: GAME.H, style: 'width:100%;display:block;border-radius:16px', role: 'img', 'aria-label': 'Jeu : saute en jouant des accords'});
   const c2 = cv.getContext && cv.getContext('2d');
   const info = el('div', {class: 'note'}), keys = el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;margin:10px 0'}), menu = el('div', {class: 'note'}), err = el('div', {class: 'note', hidden: true});
   const press = ch => { if (g && !g.over) gameJump(g, ch); };
-  const drawKeys = L => { keys.replaceChildren(...pool.slice(0, Math.min(pool.length, 2 + L)).map(ch => el('button', {type: 'button', style: 'min-width:62px;font-weight:700', onclick: () => press(ch)}, ch))); shown = L; };
-  const showMenu = txt => { menu.replaceChildren(el('p', {style: 'margin:0 0 8px'}, txt),
-    el('button', {type: 'button', class: 'pri', style: 'width:100%;margin-bottom:8px', onclick: playMic}, 'Jouer avec ma guitare (micro)'),
-    el('button', {type: 'button', style: 'width:100%', onclick: () => begin()}, 'Jouer avec les boutons'));
+  const drawKeys = L => { keys.replaceChildren(...pool.slice(0, gameCount(pool, L)).map(ch => el('button', {type: 'button', style: 'min-width:62px;font-weight:700', onclick: () => press(ch)}, ch))); shown = L; };
+  const showMenu = txt => {
+    const mb = (id, label) => el('button', {type: 'button', 'aria-pressed': mode === id, onclick: () => { mode = id; showMenu(txt); }}, label);
+    menu.replaceChildren(el('p', {style: 'margin:0 0 8px'}, txt),
+      el('div', {class: 'chips'}, mb('micro', 'Guitare (micro)'), mb('boutons', 'Boutons')),
+      el('p', {style: 'margin:10px 0 6px;font-weight:700'}, 'Choisis un niveau (' + unlocked + '/' + GAME_LEVELS + ' débloqués)'),
+      el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px'}, Array.from({length: GAME_LEVELS}, (_, i) => i + 1).map(L =>
+        el('button', {type: 'button', class: L <= unlocked ? 'pri' : '', disabled: L > unlocked, style: 'min-width:56px;' + (L > unlocked ? 'opacity:.45' : ''), 'aria-label': 'Niveau ' + L + (L > unlocked ? ' verrouillé' : ''),
+          onclick: () => play(L)}, L <= unlocked ? String(L) : '🔒'))));
     menu.hidden = false; };
-  const begin = () => { g = newGame(pool); drawKeys(1); menu.hidden = true; err.hidden = true; };
+  const begin = L => { g = window.__g = newGame(pool, L); drawKeys(L); menu.hidden = true; err.hidden = true; };
+  const play = async L => { if (mode === 'boutons' || await startMic()) begin(L); };
   async function startMic() {
     if (rt.mic) return true;
     if (!navigator.mediaDevices?.getUserMedia) { err.textContent = "Ce navigateur n'autorise pas le micro ici."; err.hidden = false; return false; }
@@ -832,18 +844,17 @@ function renderGame() {
       return true;
     } catch (e) { err.textContent = e && e.name === 'NotAllowedError' ? "Micro refusé. Autorise-le dans Réglages › Safari › Micro, puis rouvre l'appli." : "Impossible d'utiliser le micro : " + (e.message || e.name); err.hidden = false; return false; }
   }
-  async function playMic() { if (await startMic()) begin(); }
   const frame = ts => {
     rt.raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
     const s = g || idle;
-    if (g && !g.over) { gameStep(g, dt); if (g.over) { if (g.score > best) { best = g.score; try { localStorage.setItem(recKey, String(best)); } catch {} } showMenu('Perdu ! Score ' + g.score + ' · niveau ' + g.level + ' · record ' + best); } }
+    if (g && !g.over) { gameStep(g, dt); if (g.level > unlocked) { unlocked = g.level; try { localStorage.setItem(lvKey, String(unlocked)); } catch {} } if (g.over) { if (g.score > best) { best = g.score; try { localStorage.setItem(recKey, String(best)); } catch {} } showMenu((g.won ? 'Bravo, tous les niveaux sont finis ! Score ' : 'Perdu ! Score ') + g.score + ' · niveau ' + g.level + ' · record ' + best); } }
     if (g && g.level !== shown) drawKeys(g.level);
-    info.textContent = (rt.mic ? 'Micro : ' + (heard ? 'j’entends ' + heard : '…') : 'Mode boutons') + (g && g.msg ? ' · ' + g.msg : '') + (best ? ' · record ' + best : '');
+    info.textContent = (rt.mic ? 'Micro : ' + (heard ? 'j’entends ' + heard : '…') : g ? 'Mode boutons' : 'Choisis un niveau pour commencer') + (g && g.msg ? ' · ' + g.msg : '') + (best ? ' · record ' + best : '');
     if (c2) drawGame(c2, s);
   };
   drawKeys(1);
-  showMenu('Un obstacle arrive : joue l’accord écrit dessus pour sauter. Les accords sont ceux que tu as cochés dans « Mes accords ». À chaque niveau, ça va plus vite.');
+  showMenu('Un obstacle arrive : joue l’accord écrit dessus pour sauter. Tous les accords y passent, des plus faciles aux plus durs : à chaque niveau, ça va plus vite et de nouveaux accords arrivent. Réussis un niveau pour débloquer le suivant.');
   rt.raf = requestAnimationFrame(frame);
   return el('div', {}, el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'), el('h2', {}, 'Jeu · saute avec un accord'), cv, info, err, keys, menu);
 }
