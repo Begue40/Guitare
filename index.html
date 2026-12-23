@@ -97,6 +97,11 @@ textarea{resize:vertical}
 .sg>div:first-child{min-width:0}
 .sg b{display:block;font:700 17px Georgia,serif}
 .sg span{color:var(--mut);font-size:13px}
+.tn{text-align:center}.tn .link{display:block;margin-bottom:4px}.tn h2{justify-content:center}
+.tn-note{font:700 96px/1 Georgia,serif;margin:8px 0 2px}.tn-sub{color:var(--mut);min-height:1.4em}.tn-hint{font-weight:700;font-size:18px;min-height:1.6em;margin-top:8px}
+.gauge{position:relative;height:14px;border-radius:99px;background:var(--line);margin:30px 10px 14px}.gauge i{position:absolute;left:50%;top:-8px;width:2px;height:30px;background:var(--mut);transform:translateX(-50%)}
+.needle{position:absolute;top:-9px;left:50%;width:8px;height:32px;border-radius:4px;background:var(--acc);transform:translateX(-50%);transition:left .12s}.needle.ok{background:var(--ok)}
+.tn .chips{justify-content:center;flex-wrap:wrap}
 .toast{position:fixed;left:16px;right:16px;bottom:24px;z-index:9;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:15px;text-align:center;box-shadow:var(--shadow)}
 .sg-btns{display:flex;flex-direction:column;gap:6px;flex:none}
 .sg-btns .btn{margin:0;min-height:38px;padding:0 12px;font-size:14px;justify-content:center}
@@ -331,11 +336,11 @@ function importSongs(data) {
   return n;
 }
 
-function go(v, id = null) { view = v; curId = id; confirmDel = false; err = ''; render(); window.scrollTo(0, 0); }
+function go(v, id = null) { if (v !== 'tuner') stopTuner(); view = v; curId = id; confirmDel = false; err = ''; render(); window.scrollTo(0, 0); }
 
 function render() {
   fillList = null;
-  $app.replaceChildren(view === 'form' ? renderForm() : view === 'io' ? renderIO() : view === 'chords' ? renderChords() : view === 'detail' && current() ? renderDetail(current()) : renderList());
+  $app.replaceChildren(view === 'form' ? renderForm() : view === 'io' ? renderIO() : view === 'chords' ? renderChords() : view === 'tuner' ? renderTuner() : view === 'detail' && current() ? renderDetail(current()) : renderList());
 }
 
 function renderList() {
@@ -359,6 +364,7 @@ function renderList() {
   return el('div', {},
     el('header', {class: 'hero'}, svgEl('span', ''), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
     el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('chords')}, 'Mes accords · morceaux que je peux jouer'),
+    el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('tuner')}, 'Accordeur · accorder ma guitare'),
     note && el('div', {class: 'note'}, note),
     songs.length && needsBackup() ? el('div', {class: 'note'}, 'Tes morceaux ne sont pas sauvegardés. ', el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarder')) : null,
     el('input', {type: 'search', placeholder: 'Rechercher un titre ou un artiste', value: q, 'aria-label': 'Rechercher', oninput: e => { q = e.target.value; fillList(); }}),
@@ -487,6 +493,97 @@ function renderChords() {
     el('div', {class: 'bar'}, el('h1', {}, 'Mes accords'), el('button', {class: 'link', onclick: () => go('list')}, 'Retour')),
     el('p', {class: 'note'}, 'Touche les accords que tu sais jouer. Les morceaux dont tous les accords sont cochés apparaissent plus bas.'),
     sum, grid, out);
+}
+
+// ---- Accordeur : micro + détection de hauteur (YIN simplifié) ----
+const STRINGS = [['E', 'Mi', 82.41], ['A', 'La', 110], ['D', 'Ré', 146.83], ['G', 'Sol', 196], ['B', 'Si', 246.94], ['E', 'Mi', 329.63]];
+function detectPitch(buf, sr) {
+  const n = buf.length, W = n >> 1, lo = Math.floor(sr / 450), hi = Math.min(Math.floor(sr / 60), W - 1);
+  let e = 0; for (let i = 0; i < n; i++) e += buf[i] * buf[i];
+  if (Math.sqrt(e / n) < 0.01) return 0; // silence
+  const d = new Float32Array(hi + 2);
+  for (let k = 1; k <= hi; k++) { let s = 0; for (let i = 0; i < W; i++) { const x = buf[i] - buf[i + k]; s += x * x; } d[k] = s; }
+  let run = 0; for (let k = 1; k <= hi; k++) { run += d[k]; d[k] = run ? d[k] * k / run : 1; }
+  let tau = -1;
+  for (let k = lo; k < hi; k++) if (d[k] < 0.15) { while (k + 1 < hi && d[k + 1] < d[k]) k++; tau = k; break; }
+  if (tau < 0) return 0;
+  const a = d[tau - 1], b = d[tau], c = d[tau + 1], den = a - 2 * b + c;
+  return sr / (tau + (den ? (a - c) / (2 * den) : 0));
+}
+// Corde visée (auto = la plus proche) et écart en cents.
+const tuneInfo = (f, want) => {
+  const cents = i => 1200 * Math.log2(f / STRINGS[i][2]);
+  let i = want;
+  if (i < 0) { i = 0; STRINGS.forEach((_, j) => { if (Math.abs(cents(j)) < Math.abs(cents(i))) i = j; }); }
+  return {i, cents: cents(i)};
+};
+let tuner = null;
+function stopTuner() {
+  if (!tuner) return;
+  clearInterval(tuner.timer); tuner.stream.getTracks().forEach(t => t.stop()); tuner.ctx.close().catch(() => {}); tuner = null;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && tuner) { stopTuner(); if (view === 'tuner') render(); } });
+
+function renderTuner() {
+  let want = -1, tone = null;
+  const letter = el('div', {class: 'tn-note'}, '–'), sub = el('div', {class: 'tn-sub'}, 'Micro éteint'), hint = el('div', {class: 'tn-hint'}, 'Active le micro puis gratte une corde à vide.');
+  const needle = el('div', {class: 'needle'}), gauge = el('div', {class: 'gauge'}, el('i'), needle);
+  const msg = el('div', {class: 'note', hidden: true}), hz = el('div', {class: 'tn-sub'}, '');
+  const say = m => { msg.hidden = !m; msg.textContent = m || ''; };
+  const idle = () => { letter.textContent = '–'; hint.textContent = tuner ? 'Gratte une corde…' : 'Active le micro puis gratte une corde à vide.'; hz.textContent = ''; needle.style.left = '50%'; needle.className = 'needle'; };
+  const hist = [];
+  const tick = () => {
+    const buf = new Float32Array(tuner.an.fftSize); tuner.an.getFloatTimeDomainData(buf);
+    const f = detectPitch(buf, tuner.ctx.sampleRate);
+    if (!f) { if (hist.push(0) > 4) hist.length = 0; if (!hist.length) idle(); return; }
+    hist.push(f); if (hist.length > 5) hist.shift();
+    const m = hist.filter(Boolean).sort((a, b) => a - b), med = m[m.length >> 1];
+    const {i, cents} = tuneInfo(med, want), ok = Math.abs(cents) <= 5;
+    letter.textContent = STRINGS[i][0];
+    sub.textContent = STRINGS[i][1] + ' · corde ' + (6 - i);
+    hz.textContent = med.toFixed(1) + ' Hz · ' + (cents > 0 ? '+' : '') + Math.round(cents) + ' cents';
+    needle.style.left = (50 + Math.max(-50, Math.min(50, cents))) + '%';
+    needle.className = 'needle' + (ok ? ' ok' : '');
+    hint.textContent = ok ? 'Accordé ✓' : cents < 0 ? 'Trop grave : serre la corde ↑' : 'Trop aigu : desserre la corde ↓';
+  };
+  const start = async () => {
+    say('');
+    if (!navigator.mediaDevices?.getUserMedia) return say("Ce navigateur n'autorise pas le micro ici.");
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      await ctx.resume();
+      const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+      const an = ctx.createAnalyser(); an.fftSize = 4096; ctx.createMediaStreamSource(stream).connect(an);
+      tuner = {ctx, stream, an, timer: setInterval(tick, 60)};
+      sub.textContent = 'À l’écoute'; idle(); btn.textContent = 'Arrêter le micro';
+    } catch (e) {
+      say(e && e.name === 'NotAllowedError' ? "Micro refusé. Autorise-le dans Réglages › Safari › Micro (ou pour ce site), puis rouvre l'appli." : "Impossible d'utiliser le micro : " + (e.message || e.name));
+    }
+  };
+  const btn = el('button', {type: 'button', class: 'pri', style: 'width:100%;margin:14px 0', onclick: () => { if (tuner) { stopTuner(); btn.textContent = 'Activer le micro'; sub.textContent = 'Micro éteint'; idle(); } else start(); }}, 'Activer le micro');
+  const chips = el('div', {class: 'chips'});
+  const draw = () => chips.replaceChildren(...[['Auto', -1], ...STRINGS.map((s, i) => [(6 - i) + ' · ' + s[1], i])].map(([n, v]) =>
+    el('button', {type: 'button', 'aria-pressed': want === v, onclick: () => { want = v; hist.length = 0; draw(); }}, n)));
+  draw();
+  // Note de référence pour accorder à l'oreille (un son simple, 2 s).
+  const play = () => {
+    if (want < 0) return say('Choisis une corde (1 à 6) pour entendre sa note.');
+    say('');
+    try {
+      tone = tone || new (window.AudioContext || window.webkitAudioContext)();
+      tone.resume();
+      const o = tone.createOscillator(), g = tone.createGain(), t0 = tone.currentTime;
+      o.frequency.value = STRINGS[want][2]; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2);
+      o.connect(g).connect(tone.destination); o.start(t0); o.stop(t0 + 2.1);
+    } catch { say('Impossible de jouer le son.'); }
+  };
+  return el('div', {class: 'tn'},
+    el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'),
+    el('h2', {}, 'Accordeur'),
+    letter, sub, gauge, hint, hz, btn, msg,
+    el('h2', {}, 'Corde visée'), chips,
+    el('button', {type: 'button', class: 'btn', style: 'margin-top:10px', onclick: play}, '♪ Jouer la note'),
+    el('p', {class: 'note'}, 'Accordage standard (Mi La Ré Sol Si Mi). Pour de meilleurs résultats : pièce calme, gratte une seule corde à vide et laisse-la sonner.'));
 }
 
 function renderIO() {
