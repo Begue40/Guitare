@@ -220,16 +220,18 @@ Greenwashing|Tryo|Am F C G|5|fr
 La demoiselle|Tryo|C Em F G||fr
 Toi et moi|Tryo|Am F G||fr`.split('\n').map(l => { const [title, artist, c, capo, fr] = l.split('|'); return {title, artist, chords: c.split(' '), capo: +capo || 0, fr: !!fr}; });
 // Recherche d'un tuto : YouTube et TikTok (TikTok bloque les robots, donc simples liens de recherche).
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+const copyToast = (text, msg) => {
+  try { navigator.clipboard.writeText(text); } catch {}
+  const t = el('div', {class: 'toast', role: 'status'}, msg);
+  document.body.append(t); setTimeout(() => t.remove(), 5000);
+};
 const tutoLinks = q => {
   const text = q + ' tuto guitare facile';
   // TikTok ignore la recherche dans le lien depuis une appli web : on copie le texte, il suffit de le coller.
-  const copy = () => {
-    try { navigator.clipboard.writeText(text); } catch {}
-    const t = el('div', {class: 'toast', role: 'status'}, 'Recherche copiée : colle-la dans la barre de TikTok.');
-    document.body.append(t); setTimeout(() => t.remove(), 5000);
-  };
   return [['YouTube', 'https://www.youtube.com/results?search_query='], ['TikTok', 'https://www.tiktok.com/search?q=']]
-    .map(([n, u]) => el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: u + encodeURIComponent(text), onclick: n === 'TikTok' ? copy : null}, '▶ ' + n));
+    .map(([n, u]) => el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: u + encodeURIComponent(text),
+      onclick: n === 'TikTok' ? () => copyToast(text, 'Recherche copiée : colle-la dans la barre de TikTok.') : null}, '▶ ' + n));
 };
 function chordSvg(name) {
   const [fr, fg] = CHORDS[name].split('/');
@@ -336,11 +338,11 @@ function importSongs(data) {
   return n;
 }
 
-function go(v, id = null) { if (v !== 'tuner') stopTuner(); view = v; curId = id; confirmDel = false; err = ''; render(); window.scrollTo(0, 0); }
+function go(v, id = null) { if (v !== 'tuner') stopTuner(); stopListen(); view = v; curId = id; confirmDel = false; err = ''; render(); window.scrollTo(0, 0); }
 
 function render() {
   fillList = null;
-  $app.replaceChildren(view === 'form' ? renderForm() : view === 'io' ? renderIO() : view === 'chords' ? renderChords() : view === 'tuner' ? renderTuner() : view === 'detail' && current() ? renderDetail(current()) : renderList());
+  $app.replaceChildren(view === 'form' ? renderForm() : view === 'io' ? renderIO() : view === 'chords' ? renderChords() : view === 'tuner' ? renderTuner() : view === 'search' ? renderSearch() : view === 'detail' && current() ? renderDetail(current()) : renderList());
 }
 
 function renderList() {
@@ -365,6 +367,7 @@ function renderList() {
     el('header', {class: 'hero'}, svgEl('span', ''), el('div', {}, el('h1', {}, 'Mon carnet de guitare'), el('p', {}, 'Accords · rythmes · vidéos'))),
     el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('chords')}, 'Mes accords · morceaux que je peux jouer'),
     el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('tuner')}, 'Accordeur · accorder ma guitare'),
+    el('button', {class: 'btn', style: 'width:100%;justify-content:center;margin:0 0 6px', onclick: () => go('search')}, 'Recherche · trouver les accords d’un morceau'),
     note && el('div', {class: 'note'}, note),
     songs.length && needsBackup() ? el('div', {class: 'note'}, 'Tes morceaux ne sont pas sauvegardés. ', el('button', {class: 'link', onclick: () => go('io')}, 'Sauvegarder')) : null,
     el('input', {type: 'search', placeholder: 'Rechercher un titre ou un artiste', value: q, 'aria-label': 'Rechercher', oninput: e => { q = e.target.value; fillList(); }}),
@@ -440,7 +443,6 @@ function renderChords() {
   const sum = el('div', {class: 'sticky', role: 'status'});
   const out = el('div');
   let more = false, frOnly = false;
-  const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
   // Suggestions hors carnet : morceaux du catalogue dont les accords sont (presque) tous connus.
   const discover = () => {
     if (!known.size) return [];
@@ -584,6 +586,142 @@ function renderTuner() {
     el('h2', {}, 'Corde visée'), chips,
     el('button', {type: 'button', class: 'btn', style: 'margin-top:10px', onclick: play}, '♪ Jouer la note'),
     el('p', {class: 'note'}, 'Accordage standard (Mi La Ré Sol Si Mi). Pour de meilleurs résultats : pièce calme, gratte une seule corde à vide et laisse-la sonner.'));
+}
+
+// ---- Recherche : écoute au micro (accords + tempo) ----
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const QUAL = {'': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus2: [0, 2, 7], sus4: [0, 5, 7], add9: [0, 4, 7, 2], '7sus4': [0, 5, 7, 10]};
+// Un gabarit de 12 notes par accord de la bibliothèque ; les accords à 4 notes ou "colorés" sont légèrement pénalisés pour ne pas gagner à tort.
+const TEMPLATES = Object.keys(CHORDS).map(name => {
+  const [, r, q] = name.match(/^([A-G]#?)(.*)$/), v = new Float32Array(12);
+  QUAL[q].forEach((iv, i) => { v[(NOTES.indexOf(r) + iv) % 12] = i === 0 ? 1.3 : 1; });
+  const n = Math.hypot(...v); return {name, v: v.map(x => x / n), pen: q === '' || q === 'm' || q === '7' ? 1 : 0.93};
+});
+// db : spectre en dB (AnalyserNode.getFloatFrequencyData). Renvoie 12 énergies de notes (pics seulement, 80–2000 Hz).
+function chromaOf(db, sr) {
+  const N = db.length * 2, kmin = Math.ceil(80 * N / sr), kmax = Math.min(db.length - 2, Math.floor(2000 * N / sr)), ch = new Float32Array(12);
+  let mx = 0; for (let k = kmin; k <= kmax; k++) mx = Math.max(mx, db[k]);
+  if (mx < -80) return null; // trop silencieux
+  for (let k = kmin; k <= kmax; k++) {
+    if (db[k] < mx - 30 || db[k] < db[k - 1] || db[k] <= db[k + 1]) continue;
+    const f = k * sr / N, pc = ((Math.round(12 * Math.log2(f / 440)) + 9) % 12 + 12) % 12;
+    ch[pc] += Math.sqrt(10 ** (db[k] / 20));
+  }
+  const n = Math.hypot(...ch); return n ? ch.map(x => x / n) : null;
+}
+function bestChord(ch) {
+  let best = null, bs = 0;
+  for (const t of TEMPLATES) { let s = 0; for (let i = 0; i < 12; i++) s += ch[i] * t.v[i]; s *= t.pen; if (s > bs) { bs = s; best = t.name; } }
+  return bs > 0.6 ? best : null;
+}
+// labels : un accord (ou null) toutes les ~250 ms. Lissage, suppression des flashs < 0,5 s, suite d'accords sans répétition.
+function summarize(labels) {
+  const l = labels.filter(Boolean);
+  const sm = l.map((c, i) => { const w = [l[i - 1], c, l[i + 1]].filter(Boolean); return w.find(x => w.filter(y => y === x).length >= 2) || c; });
+  const runs = []; sm.forEach(c => runs.length && runs[runs.length - 1][0] === c ? runs[runs.length - 1][1]++ : runs.push([c, 1]));
+  const seq = []; runs.forEach(([c, n]) => { if (n >= 2 && seq[seq.length - 1] !== c) seq.push(c); });
+  let loop = null;
+  for (let p = 2; p <= 8 && !loop && seq.length >= 2 * p; p++) {
+    let ok = 0; for (let i = 0; i + p < seq.length; i++) ok += seq[i] === seq[i + p];
+    if (ok / (seq.length - p) >= 0.7) loop = Array.from({length: p}, (_, j) => {
+      const v = seq.filter((_, i) => i % p === j), cnt = c => v.filter(x => x === c).length; return v.sort((a, b) => cnt(b) - cnt(a))[0];
+    });
+  }
+  return {seq, loop};
+}
+// Tempo : ts (ms) et vals (volume) → BPM (0 si incertain). Autocorrélation des attaques, préférence 70–160 BPM.
+function estimateBpm(ts, vals) {
+  if (ts.length < 50) return 0;
+  const mv = vals.reduce((x, y) => x + y, 0) / vals.length;
+  if (!mv || Math.sqrt(vals.reduce((x, y) => x + (y - mv) ** 2, 0) / vals.length) / mv < 0.12) return 0; // volume quasi constant : pas de pulsation
+  const G = 100, n = Math.floor((ts[ts.length - 1] - ts[0]) / 1000 * G), env = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++) { const x = ts[0] + i * 1000 / G; while (j + 2 < ts.length && ts[j + 1] <= x) j++; const u = Math.min(1, Math.max(0, (x - ts[j]) / (ts[j + 1] - ts[j]))); env[i] = vals[j] * (1 - u) + vals[j + 1] * u; } // interpolation linéaire : évite une périodicité artificielle
+  const fl = env.map((v, i) => i ? Math.max(0, v - env[i - 1]) : 0), mean = fl.reduce((a, b) => a + b, 0) / n, f = fl.map(x => x - mean);
+  const lo = Math.round(G * 60 / 200), hi = Math.round(G * 60 / 50), ac = new Float32Array(hi + 2);
+  for (let l = lo - 1; l <= hi + 1; l++) { let s = 0; for (let i = 0; i + l < n; i++) s += f[i] * f[i + l]; ac[l] = s / (n - l); }
+  let e0 = 0; for (let i = 0; i < n; i++) e0 += f[i] * f[i]; e0 /= n;
+  let bl = 0, bv = 0;
+  for (let l = lo; l <= hi; l++) { const w = Math.exp(-0.5 * (Math.log2(60 * G / l / 110) / 0.7) ** 2), v = ac[l] * w; if (ac[l] > ac[l - 1] && ac[l] >= ac[l + 1] && v > bv) { bv = v; bl = l; } }
+  if (!bl || ac[bl] < 0.1 * e0) return 0;
+  const a = ac[bl - 1], b = ac[bl], c = ac[bl + 1], den = a - 2 * b + c;
+  return Math.round(60 * G / (bl + (den ? (a - c) / (2 * den) : 0)));
+}
+let listen = null;
+function stopListen() {
+  if (!listen) return;
+  clearInterval(listen.timer); listen.stream.getTracks().forEach(t => t.stop()); listen.ctx.close().catch(() => {}); listen = null;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopListen(); });
+
+function renderSearch() {
+  let query = '', heard = null;
+  const input = el('input', {type: 'search', placeholder: 'Titre du morceau (+ artiste)', 'aria-label': 'Morceau recherché', oninput: e => { query = e.target.value; fillRes(); }});
+  const res = el('div'), live = el('div', {class: 'note', hidden: true}), outHeard = el('div'), msg = el('div', {class: 'note', hidden: true});
+  const say = m => { msg.hidden = !m; msg.textContent = m || ''; };
+  const ext = q => [['Ultimate Guitar · accords et tabs', 'https://www.ultimate-guitar.com/search.php?search_type=title&value='], ['Songsterr · tablature', 'https://www.songsterr.com/?pattern='],
+    ['Google · accords + rythme', 'https://www.google.com/search?q=']].map(([n, u]) =>
+    el('a', {class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: u + encodeURIComponent(n.startsWith('Google') ? q + ' accords rythme tablature' : q)}, n));
+  const fillRes = () => {
+    const k = norm(query), q = query.trim();
+    const hits = k.length < 2 ? [] : CATALOG.filter(c => norm(c.title + c.artist).includes(k)).slice(0, 8);
+    res.replaceChildren(...[
+      el('h2', {}, 'Dans mon catalogue'),
+      !q ? el('p', {class: 'note'}, 'Tape un titre pour chercher.') : hits.length ? hits.map(c => el('div', {class: 'sg'},
+        el('div', {}, el('b', {}, c.title), el('span', {}, c.artist + ' · ' + c.chords.join(' ') + (c.capo ? ' · capo ' + c.capo : ''))),
+        el('div', {class: 'sg-btns'}, el('button', {type: 'button', onclick: () => { importSongs([{title: c.title, artist: c.artist, capo: c.capo, chords: 'Accords: ' + c.chords.join(' '),
+          notes: 'Ajouté depuis la recherche : accords simplifiés, à vérifier avec une tablature ou un tuto.'}]); go('list'); }}, '+ Ajouter')))) : el('p', {class: 'note'}, 'Pas dans le catalogue : cherche sur internet ou fais-le chercher par Claude (plus bas).'),
+      q && el('h2', {}, 'Sur internet'), q && el('div', {}, ext(q), tutoLinks(q))].flat(Infinity).filter(Boolean));
+  };
+  const claudeText = () => {
+    const q = query.trim(), h = heard && heard.seq.length ? ' Mon appli a écouté le morceau au micro : accords entendus ' + heard.seq.join(' ') + (heard.loop ? ' (boucle probable : ' + heard.loop.join(' ') + ')' : '') + (heard.bpm ? ', tempo ~' + heard.bpm + ' BPM' : '') + '. Utilise-le pour vérifier les autres sources.' : '';
+    return 'Cherche les accords, le rythme et la tablature de « ' + q + ' » sur internet (sites d’accords, tutos YouTube et TikTok) et recoupe les sources.' + h + ' Donne-moi le bloc à importer dans mon carnet de guitare.';
+  };
+  const showHeard = () => {
+    const h = heard, ok = h && h.seq.length;
+    outHeard.replaceChildren(...[
+      el('h2', {}, 'Ce que l’appli a entendu'),
+      !ok ? el('p', {class: 'note'}, 'Pas assez de son pour détecter des accords. Rapproche le téléphone de la source et réessaie (30 secondes minimum).') : [
+        el('div', {class: 'note'}, el('b', {}, 'Accords : '), h.seq.join(' → ')),
+        h.loop && el('div', {class: 'note'}, el('b', {}, 'Boucle probable : '), h.loop.join(' ')),
+        el('div', {class: 'note'}, el('b', {}, 'Tempo : '), h.bpm ? '~' + h.bpm + ' BPM' : 'incertain'),
+        el('button', {type: 'button', class: 'pri', style: 'width:100%;margin:6px 0', onclick: () => {
+          draft = {...BLANK, title: query.trim(), bpm: h.bpm ? String(h.bpm) : '', chords: 'Accords: ' + (h.loop || h.seq).join(' '), notes: 'Détecté au micro (indicatif) : ' + h.seq.join(' ')}; go('form'); }}, 'Créer le morceau avec ça')]].flat(Infinity).filter(Boolean));
+  };
+  const toggle = async () => {
+    if (listen) { finish(); return; }
+    say('');
+    if (!navigator.mediaDevices?.getUserMedia) return say("Ce navigateur n'autorise pas le micro ici.");
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
+      const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+      const an = ctx.createAnalyser(); an.fftSize = 16384; an.smoothingTimeConstant = 0.3; ctx.createMediaStreamSource(stream).connect(an);
+      const td = new Float32Array(an.fftSize), db = new Float32Array(an.frequencyBinCount), L = {ctx, stream, labels: [], ts: [], vals: [], t0: performance.now(), n: 0};
+      L.timer = setInterval(() => {
+        an.getFloatTimeDomainData(td); let e = 0; for (let i = td.length - 1024; i < td.length; i++) e += td[i] * td[i];
+        L.ts.push(performance.now()); L.vals.push(Math.sqrt(e / 1024));
+        if (++L.n % 10 === 0) { // ~ toutes les 250 ms
+          an.getFloatFrequencyData(db); const ch = chromaOf(db, ctx.sampleRate), c = ch && bestChord(ch); L.labels.push(c);
+          live.textContent = 'À l’écoute… ' + Math.round((performance.now() - L.t0) / 1000) + ' s · ' + (c || '…'); }
+        if (performance.now() - L.t0 > 90000) finish();
+      }, 25);
+      listen = L; live.hidden = false; live.textContent = 'À l’écoute…'; outHeard.replaceChildren(); btn.textContent = 'Terminer l’écoute';
+    } catch (e) { say(e && e.name === 'NotAllowedError' ? "Micro refusé. Autorise-le dans Réglages › Safari › Micro (ou pour ce site), puis rouvre l'appli." : "Impossible d'utiliser le micro : " + (e.message || e.name)); }
+  };
+  const finish = () => {
+    const L = listen; if (!L) return; stopListen();
+    heard = {...summarize(L.labels), bpm: estimateBpm(L.ts, L.vals)}; live.hidden = true; btn.textContent = 'Écouter un morceau (micro)'; showHeard();
+  };
+  const btn = el('button', {type: 'button', class: 'btn', style: 'width:100%;justify-content:center', onclick: toggle}, 'Écouter un morceau (micro)');
+  fillRes();
+  return el('div', {},
+    el('button', {class: 'link', onclick: () => go('list')}, '← Morceaux'),
+    el('h2', {}, 'Recherche de morceau'), input, res,
+    el('h2', {}, 'Écouter le morceau'),
+    el('p', {class: 'note'}, 'Lance la chanson sur un autre appareil, près du téléphone, puis touche le bouton. Plus c’est calme autour, mieux ça marche. Détection indicative : accords de ta bibliothèque et tempo, pas le rythme de la main droite.'),
+    btn, live, msg, outHeard,
+    el('h2', {}, 'Faire chercher par Claude'),
+    el('p', {class: 'note'}, 'L’appli ne peut pas fouiller internet toute seule. Ce bouton copie une demande toute prête (avec ce que l’appli a entendu) : colle-la dans ta conversation avec Claude, qui recoupe les sources et te renvoie un bloc à importer.'),
+    el('button', {type: 'button', class: 'pri', style: 'width:100%;margin:6px 0', onclick: () => query.trim() ? copyToast(claudeText(), 'Demande copiée : colle-la à Claude.') : say('Tape d’abord le titre du morceau.')}, 'Copier la demande pour Claude'));
 }
 
 function renderIO() {
