@@ -726,7 +726,8 @@ function renderSearch() {
 }
 
 // ---- Jeu : on saute en jouant l'accord affiché sur l'obstacle ----
-const GAME = {W: 400, H: 240, GY: 200, PX: 70, G: 1100, V0: 600};
+const GAME = {W: 400, H: 240, GY: 200, PX: 70, G: 1100, V0: 560};
+const HEAD = new Image(); HEAD.src = 'tete.png';
 // Sans Cmaj7, Em7 et A7sus4 : le micro les confond avec d'autres accords.
 const GAME_OK = ['Em', 'Am', 'C', 'G', 'D', 'E', 'A', 'Dm', 'F', 'E7', 'D7', 'A7', 'G7', 'C7', 'Bm', 'F#m', 'B7', 'Dsus2', 'Dsus4', 'Asus2', 'Asus4', 'Cadd9', 'Am7', 'Dm7', 'Fmaj7'];
 // Accords connus d'abord ; s'il y en a moins de 3, on complète avec les accords de base.
@@ -784,8 +785,10 @@ function drawGame(c, g) {
   const py = GY - g.y, sw = g.y > 0 ? 6 : Math.sin(g.dist / 9) * 8;
   c.save(); if (g.inv > 0 && Math.floor(g.inv * 12) % 2) c.globalAlpha = 0.35;
   c.strokeStyle = CR; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(PX - 4, py - 10); c.lineTo(PX - 4 + sw, py); c.moveTo(PX + 4, py - 10); c.lineTo(PX + 4 - sw, py); c.stroke();
-  c.fillStyle = AM; c.fillRect(PX - 10, py - 32, 20, 24); c.fillStyle = CR; c.beginPath(); c.arc(PX, py - 40, 9, 0, 7); c.fill();
-  c.fillStyle = NV; c.beginPath(); c.arc(PX + 4, py - 41, 1.8, 0, 7); c.fill(); c.restore();
+  c.fillStyle = AM; c.fillRect(PX - 8, py - 22, 16, 14); // petit corps, grosse tête
+  if (HEAD.complete && HEAD.naturalWidth) c.drawImage(HEAD, PX - 17, py - 58, 34, 42);
+  else { c.fillStyle = CR; c.beginPath(); c.arc(PX, py - 38, 12, 0, 7); c.fill(); }
+  c.restore();
   c.fillStyle = CR; c.font = '13px system-ui,sans-serif'; c.textAlign = 'left'; c.fillText('Niveau ' + g.level + '   ' + '♥'.repeat(g.lives) + '♡'.repeat(3 - g.lives), 10, 20);
   c.textAlign = 'right'; c.fillText('Score ' + g.score, W - 10, 20);
   const q = g.obs.filter(o => !o.done).slice(0, 3).map(o => o.chord);
